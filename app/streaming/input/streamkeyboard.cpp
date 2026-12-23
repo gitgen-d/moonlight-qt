@@ -1,0 +1,189 @@
+#include "streamkeyboard.h"
+#include "input.h"
+
+#include <QLocale>
+
+namespace MacKeyboard {
+
+static Route::Mode routeMode(Binding::Mode mode)
+{
+    switch (mode) {
+    case Binding::Standard: return Route::Mode::Standard;
+    case Binding::Dedicated: return Route::Mode::Dedicated;
+    default: return Route::Mode::Disabled;
+    }
+}
+
+static QString label(const char* english, const char* japanese)
+{
+    return QString::fromUtf8(QLocale::system().language() == QLocale::Japanese ? japanese : english);
+}
+
+StreamKeyboard::StreamKeyboard(const QString& uuid, SDL_Window* window, SdlInputHandler& handler)
+    : m_Binding(loadBinding(uuid)),
+      m_Window(window),
+      m_Handler(handler),
+      m_Title(QString::fromUtf8(SDL_GetWindowTitle(window))),
+      m_Route(routeMode(m_Binding.mode), [this](unsigned usage, bool down, unsigned mods) {
+          forward(usage, down, mods);
+      })
+{
+    // This must be in effect before the first mouse capture, even if opening
+    // the selected keyboard later fails.
+    m_Handler.setSystemKeyboardEnabled(m_Route.forwardsSystemKeys());
+}
+
+StreamKeyboard::~StreamKeyboard()
+{
+    stop();
+}
+
+void StreamKeyboard::setStatus(const QString& status)
+{
+    const QString title = m_Title + QStringLiteral("  ·  ") + status;
+    if (title != QString::fromUtf8(SDL_GetWindowTitle(m_Window))) {
+        SDL_SetWindowTitle(m_Window, title.toUtf8().constData());
+    }
+}
+
+void StreamKeyboard::start()
+{
+    if (m_Binding.mode == Binding::Disabled) {
+        setStatus(label("Keyboard off", "キーボード無効"));
+    }
+    else if (m_Binding.mode == Binding::Dedicated) {
+        connectDevice();
+    }
+}
+
+void StreamKeyboard::connectDevice()
+{
+    m_Retry = false;
+    const std::string id = m_Binding.id.toStdString();
+    auto lease = std::make_unique<Lease>(m_Binding.id);
+    Result result = Result::Busy;
+    if (lease->acquired()) {
+        result = m_Capture.open(id, [this](unsigned usage, bool down) {
+            m_Route.input(usage, down);
+        });
+    }
+
+    switch (result) {
+    case Result::Active:
+        m_Lease = std::move(lease);
+        m_Active = true;
+        m_Route.setConnected(true);
+        setStatus(m_Binding.alias.isEmpty() ? label("Dedicated keyboard", "専用キーボード") : m_Binding.alias);
+        return;
+    case Result::Missing:
+        m_Retry = m_Binding.reconnect && persistentId(id);
+        setStatus(m_Retry ? label("Waiting for keyboard", "キーボードの再接続待ち")
+                          : label("Keyboard missing", "キーボード未接続"));
+        break;
+    case Result::Ambiguous:
+        setStatus(label("Reselect keyboard", "キーボードの再指定が必要"));
+        break;
+    case Result::Busy:
+        setStatus(label("Keyboard busy", "キーボード使用中"));
+        break;
+    case Result::Permission:
+        setStatus(label("Check Input Monitoring", "入力監視の許可が必要"));
+        break;
+    case Result::Error:
+        setStatus(label("Keyboard unavailable", "キーボードを開けません"));
+        break;
+    }
+    m_Capture.close();
+    m_NextAttempt = Clock::now() + std::chrono::seconds(1);
+}
+
+void StreamKeyboard::stop()
+{
+    m_Retry = false;
+    if (m_Active) {
+        m_Active = false;
+        m_Route.setConnected(false);
+        m_Capture.close();
+        m_Lease.reset();
+    }
+}
+
+int StreamKeyboard::pump()
+{
+    if (m_Active && !m_Capture.pump()) {
+        stop();
+        m_Retry = m_Binding.reconnect;
+        m_NextAttempt = Clock::now() + std::chrono::seconds(1);
+        setStatus(m_Retry ? label("Waiting for keyboard", "キーボードの再接続待ち")
+                          : label("Keyboard disconnected", "キーボード切断"));
+    }
+    else if (m_Retry && Clock::now() >= m_NextAttempt) {
+        connectDevice();
+    }
+
+    // Keep the usual SDL wait budget when this opt-in feature is inactive.
+    return m_Active ? 2 : (m_Retry ? 250 : 1000);
+}
+
+bool StreamKeyboard::consumeLocal(const SDL_KeyboardEvent& event)
+{
+    if (m_Route.forwardsSystemKeys()) {
+        return false;
+    }
+
+    // The laptop's keys may control Moonlight locally, but can never generate
+    // host input (including the clipboard shortcut) in either isolated mode.
+    const auto mods = event.keysym.mod;
+    if (event.type == SDL_KEYDOWN && !event.repeat &&
+        (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_INPUT_FOCUS) &&
+        (mods & KMOD_CTRL) && (mods & KMOD_ALT) && (mods & KMOD_SHIFT)) {
+        switch (event.keysym.scancode) {
+        case SDL_SCANCODE_K:
+            if (m_Binding.mode == Binding::Dedicated) {
+                if (m_Active || m_Retry) {
+                    stop();
+                    setStatus(label("Keyboard paused", "キーボード一時停止"));
+                }
+                else {
+                    connectDevice();
+                }
+            }
+            break;
+        case SDL_SCANCODE_Q: {
+            SDL_Event quit{};
+            quit.type = SDL_QUIT;
+            SDL_PushEvent(&quit);
+            break;
+        }
+        case SDL_SCANCODE_Z:
+            m_Handler.setCaptureActive(!m_Handler.isCaptureActive());
+            break;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+void StreamKeyboard::forward(unsigned usage, bool down, unsigned modifiers)
+{
+    // SDL keyboard scancodes in the supported ranges use USB usage page 7.
+    // Construct an event for Moonlight's existing Windows VK mapper only.
+    // Never insert it into SDL's queue or the macOS input stream.
+    static constexpr Uint16 flags[] = {
+        KMOD_LCTRL, KMOD_LSHIFT, KMOD_LALT, KMOD_LGUI,
+        KMOD_RCTRL, KMOD_RSHIFT, KMOD_RALT, KMOD_RGUI
+    };
+    SDL_KeyboardEvent event{};
+    event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    event.state = down ? SDL_PRESSED : SDL_RELEASED;
+    event.keysym.scancode = static_cast<SDL_Scancode>(usage);
+    for (unsigned i = 0; i < 8; ++i) {
+        if (modifiers & (1u << i)) {
+            event.keysym.mod |= flags[i];
+        }
+    }
+    m_Handler.handleKeyEvent(&event, true);
+}
+
+} // namespace MacKeyboard

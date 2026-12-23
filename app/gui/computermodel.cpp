@@ -1,10 +1,18 @@
 #include "computermodel.h"
+#ifdef Q_OS_DARWIN
+#include "keyboardpicker.h"
+#endif
 
 #include <QRunnable>
 #include <QThreadPool>
 
 ComputerModel::ComputerModel(QObject* object)
-    : QAbstractListModel(object) {}
+    : QAbstractListModel(object)
+{
+#ifdef Q_OS_DARWIN
+    m_KeyboardPicker = new KeyboardPicker(this);
+#endif
+}
 
 void ComputerModel::initialize(ComputerManager* computerManager)
 {

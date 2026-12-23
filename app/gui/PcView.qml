@@ -112,6 +112,14 @@ CenteredGridView {
 
     model: computerModel
 
+    Loader {
+        id: keyboardDialogLoader
+        active: !!pcGrid.computerModel && !!pcGrid.computerModel.keyboardPicker
+        sourceComponent: KeyboardDialog {
+            picker: pcGrid.computerModel.keyboardPicker
+        }
+    }
+
     delegate: NavigableItemDelegate {
         width: 300; height: 320;
         grid: pcGrid
@@ -208,6 +216,11 @@ CenteredGridView {
                     }
                 }
 
+                NavigableMenuItem {
+                    visible: !!keyboardDialogLoader.item
+                    text: keyboardDialogLoader.item ? keyboardDialogLoader.item.menuLabel : ""
+                    onTriggered: keyboardDialogLoader.item.configure(model.uuid, model.name)
+                }
                 NavigableMenuItem {
                     text: qsTr("Rename PC")
                     onTriggered: {

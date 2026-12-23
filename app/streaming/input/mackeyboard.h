@@ -1,0 +1,47 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace MacKeyboard {
+
+struct Device {
+    std::string id;
+    std::string name;
+    std::string detail;
+    bool persistent;
+};
+
+enum class Result { Active, Missing, Ambiguous, Busy, Permission, Error };
+
+// Enumeration reads metadata only. Ask for Input Monitoring from a UI action.
+std::vector<Device> devices();
+bool requestPermission();
+
+inline bool persistentId(const std::string& id)
+{
+    return id.size() == 68 && id.compare(0, 4, "usb:") == 0 &&
+           id.find_first_not_of("0123456789abcdef", 4) == std::string::npos;
+}
+
+// Create, open, pump and close on the same thread. The callback runs inside
+// pump(). On false, release any keys held remotely and close the capture.
+class Capture {
+public:
+    Capture();
+    ~Capture();
+    Capture(const Capture&) = delete;
+    Capture& operator=(const Capture&) = delete;
+
+    Result open(const std::string& id, std::function<void(unsigned, bool)> callback);
+    bool pump();
+    void close();
+
+private:
+    struct State;
+    std::shared_ptr<State> m_State;
+};
+
+} // namespace MacKeyboard

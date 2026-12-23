@@ -189,7 +189,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
     }
 }
 
-void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event, bool dedicated)
 {
     short keyCode;
     char modifiers;
@@ -202,8 +202,9 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         return;
     }
 
-    // Check for our special key combos
-    if ((event->state == SDL_PRESSED) &&
+    // A dedicated physical keyboard goes straight to the host. Never interpret
+    // it as a local shortcut (in particular, never paste the Mac clipboard).
+    if (!dedicated && (event->state == SDL_PRESSED) &&
             (event->keysym.mod & KMOD_CTRL) &&
             (event->keysym.mod & KMOD_ALT) &&
             (event->keysym.mod & KMOD_SHIFT)) {
@@ -245,7 +246,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         modifiers |= MODIFIER_SHIFT;
     }
     if (event->keysym.mod & KMOD_GUI) {
-        if (isSystemKeyCaptureActive()) {
+        if (dedicated || isSystemKeyCaptureActive()) {
             modifiers |= MODIFIER_META;
         }
     }
@@ -408,7 +409,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
             case SDL_SCANCODE_LGUI:
                 keyCode = 0x5B;
                 modifiers |= MODIFIER_EXTENDED;
-                if (!isSystemKeyCaptureActive() &&
+                if (!dedicated && !isSystemKeyCaptureActive() &&
                         (event->state == SDL_PRESSED ||
                          !m_KeysDown.contains(MAKE_KEYPRESS_STATE(keyCode | 0x8000, modifiers, 0)))) {
                     return;
@@ -417,7 +418,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
             case SDL_SCANCODE_RGUI:
                 keyCode = 0x5C;
                 modifiers |= MODIFIER_EXTENDED;
-                if (!isSystemKeyCaptureActive() &&
+                if (!dedicated && !isSystemKeyCaptureActive() &&
                         (event->state == SDL_PRESSED ||
                          !m_KeysDown.contains(MAKE_KEYPRESS_STATE(keyCode | 0x8000, modifiers, 0)))) {
                     return;
@@ -504,9 +505,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 keyCode = 0x1D;
                 break;
             default:
-                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                            "Unhandled button event: %d",
-                             event->keysym.scancode);
+                if (!dedicated) {
+                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                                "Unhandled button event: %d",
+                                 event->keysym.scancode);
+                }
                 return;
         }
     }

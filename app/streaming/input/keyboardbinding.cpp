@@ -1,0 +1,113 @@
+#include "keyboardbinding.h"
+#include "mackeyboard.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QVariant>
+
+namespace MacKeyboard {
+
+static QString bindingKey(const QString& uuid)
+{
+    // Host names and IPs may change. Keep one atomic record outside the
+    // host arrays rewritten by ComputerManager, with no path separators.
+    return QStringLiteral("KeyboardBindings/v1/") + QString::fromLatin1(uuid.toUtf8().toHex());
+}
+
+Binding loadBinding(const QString& uuid)
+{
+    if (uuid.isEmpty()) {
+        return {};
+    }
+
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    settings.sync();
+    const QVariant value = settings.value(bindingKey(uuid));
+    const Binding disabled{Binding::Disabled, {}, {}, false};
+    if (settings.status() != QSettings::NoError) {
+        return disabled;
+    }
+    if (!value.isValid()) {
+        return {};
+    }
+
+    // A malformed or obsolete explicit assignment must never silently enable
+    // forwarding from the laptop keyboard.
+    const QVariantMap record = value.toMap();
+    const QString id = record.value(QStringLiteral("id")).toString();
+    if (record.value(QStringLiteral("mode")).toString() != QStringLiteral("dedicated") ||
+        id.isEmpty()) {
+        return disabled;
+    }
+    return {Binding::Dedicated, id, record.value(QStringLiteral("alias")).toString(),
+            record.value(QStringLiteral("reconnect")).toBool() && persistentId(id.toStdString())};
+}
+
+bool saveBinding(const QString& uuid, const Binding& binding)
+{
+    if (uuid.isEmpty()) {
+        return false;
+    }
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    const QString key = bindingKey(uuid);
+    if (binding.mode == Binding::Standard) {
+        settings.remove(key);
+    }
+    else if (binding.mode == Binding::Disabled) {
+        settings.setValue(key, QVariantMap{{QStringLiteral("mode"), QStringLiteral("disabled")}});
+    }
+    else {
+        if (binding.id.isEmpty()) {
+            return false;
+        }
+        settings.setValue(key, QVariantMap{
+            {QStringLiteral("mode"), QStringLiteral("dedicated")},
+            {QStringLiteral("id"), binding.id},
+            {QStringLiteral("alias"), binding.alias.trimmed().left(64)},
+            {QStringLiteral("reconnect"), binding.reconnect && persistentId(binding.id.toStdString())}
+        });
+    }
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+static QString lockPath(const QString& id)
+{
+    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (root.isEmpty() || id.isEmpty()) {
+        return {};
+    }
+    const QByteArray name = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return root + QStringLiteral("/keyboard-leases/") + QString::fromLatin1(name) + QStringLiteral(".lock");
+}
+
+Lease::Lease(const QString& id)
+{
+    const QString path = lockPath(id);
+    if (path.isEmpty() || !QDir().mkpath(QFileInfo(path).absolutePath())) {
+        return;
+    }
+    m_Lock = std::make_unique<QLockFile>(path);
+    m_Lock->setStaleLockTime(0);
+    m_Lock->tryLock(0);
+}
+
+Lease::~Lease() = default;
+
+bool Lease::acquired() const
+{
+    return m_Lock && m_Lock->isLocked();
+}
+
+bool inUse(const QString& id)
+{
+    const QString path = lockPath(id);
+    return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+} // namespace MacKeyboard
