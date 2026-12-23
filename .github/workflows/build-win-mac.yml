@@ -22,7 +22,7 @@ jobs:
           - os: windows-2025
             qt_version: 6.12.1
           # macOS
-          - os: ${{ github.ref == 'refs/heads/codex/macos-keyboard-routing' && 'macos-15' || 'macos-26' }}
+          - os: ${{ github.ref == 'refs/heads/codex/macos-keyboard-routing' && 'macos-26-intel' || 'macos-26' }}
             qt_version: 6.11.3
 
     runs-on: ${{ matrix.os }}

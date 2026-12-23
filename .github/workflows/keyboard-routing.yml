@@ -51,7 +51,7 @@ jobs:
             -import "$PWD/tests/keyboard-routing/qml/imports"
 
   native:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
