@@ -91,7 +91,39 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
 
+      - name: Build macOS keyboard test package
+        if: matrix.os == 'macos-26-intel'
+        shell: bash
+        env:
+          MOONLIGHT_TEST_BUNDLE: '1'
+        run: |
+          # This optional SQL driver needs the separate Mimer SDK. Keep it
+          # out of the test DMG and restore the runner's Qt cache afterwards.
+          driver="$(qmake -query QT_INSTALL_PLUGINS)/sqldrivers/libqsqlmimer.dylib"
+          if [[ -f "$driver" ]]; then
+            mv "$driver" "$RUNNER_TEMP/"
+            trap 'mv "$RUNNER_TEMP/libqsqlmimer.dylib" "$driver"' EXIT
+          fi
+          bash scripts/generate-dmg.sh Release
+
+      - name: Verify and launch the packaged universal app
+        if: matrix.os == 'macos-26-intel'
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/moonlight.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "build/installer-Release/Moonlight-$CI_VERSION.dmg"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          app="$mount_dir/Moonlight.app"
+          exe="$app/Contents/MacOS/Moonlight"
+          codesign --verify --deep --strict --all-architectures --verbose "$app"
+          lipo -archs "$exe"
+          lipo "$exe" -verify_arch arm64 x86_64
+          unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH
+          "$exe" --version
+
       - name: Build Package
+        if: matrix.os != 'macos-26-intel'
         shell: pwsh
         run: |
           if ($Env:RUNNER_OS -eq "Windows") {

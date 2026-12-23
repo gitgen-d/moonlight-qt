@@ -65,6 +65,10 @@ popd
 echo Creating app bundle
 EXTRA_ARGS=
 if [ "$BUILD_CONFIG" == "Debug" ]; then EXTRA_ARGS="$EXTRA_ARGS -use-debug-libs"; fi
+if [ "$MOONLIGHT_TEST_BUNDLE" == "1" ] && [ -z "$SIGNING_IDENTITY" ]; then
+  # Sign after deploying Qt, including Moonlight's own non-Qt libraries.
+  EXTRA_ARGS="$EXTRA_ARGS -no-codesign"
+fi
 echo Extra deployment arguments: $EXTRA_ARGS
 macdeployqt $BUILD_FOLDER/app/Moonlight.app $EXTRA_ARGS -qmldir=$SOURCE_ROOT/app/gui -appstore-compliant || fail "macdeployqt failed!"
 
@@ -74,6 +78,20 @@ find $BUILD_FOLDER/app/Moonlight.app/ -name '*.dSYM' | xargs rm -rf
 if [ "$SIGNING_IDENTITY" != "" ]; then
   echo Signing app bundle
   codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" $BUILD_FOLDER/app/Moonlight.app || fail "Signing failed!"
+elif [ "$MOONLIGHT_TEST_BUNDLE" == "1" ]; then
+  echo "Ad-hoc signing the test app (no Developer ID or notarization)"
+  APP="$BUILD_FOLDER/app/Moonlight.app"
+  # Sign innermost code first. In particular macdeployqt doesn't sign all
+  # of the standalone dylibs that qmake copies to Contents/Frameworks.
+  (
+    set -eo pipefail
+    find "$APP/Contents" -depth \( -type f -name '*.dylib' -o -type d -name '*.framework' \) -print0 |
+      while IFS= read -r -d '' item; do
+        codesign --force --sign - "$item" || exit 1
+      done || exit 1
+    codesign --force --sign - "$APP" || exit 1
+    codesign --verify --deep --strict --all-architectures "$APP"
+  ) || fail "Test bundle signing or verification failed!"
 fi
 
 echo Creating DMG
