@@ -94,8 +94,6 @@ jobs:
       - name: Build macOS keyboard test package
         if: matrix.os == 'macos-26-intel'
         shell: bash
-        env:
-          MOONLIGHT_TEST_BUNDLE: '1'
         run: |
           # This optional SQL driver needs the separate Mimer SDK. Keep it
           # out of the test DMG and restore the runner's Qt cache afterwards.
@@ -136,6 +134,15 @@ jobs:
           test "$status" -eq 77
           unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH
           "$exe" --version
+          # Ship the exact signing instructions and script alongside this DMG.
+          # Never register the daemon or give CI a personal signing identity.
+          cp scripts/sign-keyboard-app.sh docs/macos-keyboards.ja.md build/installer-Release/
+          printf '%s\n' "$GITHUB_SHA" > build/installer-Release/COMMIT.txt
+          (
+            cd build/installer-Release
+            shasum -a 256 "Moonlight-$CI_VERSION.dmg" sign-keyboard-app.sh macos-keyboards.ja.md COMMIT.txt > SHA256SUMS
+            shasum -a 256 -c SHA256SUMS
+          )
 
       - name: Build Package
         if: matrix.os != 'macos-26-intel'
@@ -168,7 +175,12 @@ jobs:
         if: runner.os == 'macOS'
         with:
           name: Moonlight-${{ runner.os }}-${{ env.CI_VERSION }}
-          path: build/installer-Release/*.dmg
+          path: |
+            build/installer-Release/*.dmg
+            build/installer-Release/sign-keyboard-app.sh
+            build/installer-Release/macos-keyboards.ja.md
+            build/installer-Release/COMMIT.txt
+            build/installer-Release/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
 

@@ -8,6 +8,9 @@
 #include <IOKit/hid/IOHIDKeys.h>
 #include <IOKit/hid/IOHIDLib.h>
 #include <IOKit/hid/IOHIDManager.h>
+#ifdef MOONLIGHT_HID_DAEMON
+#include <IOKit/hidsystem/IOHIDLib.h>
+#endif
 #include <IOKit/hid/IOHIDUsageTables.h>
 #include <sys/sysctl.h>
 #include <uuid/uuid.h>

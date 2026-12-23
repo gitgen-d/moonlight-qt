@@ -30,6 +30,11 @@ if [ "$(uname -s)" = Darwin ]; then
         "$build/test-adhoc"
     done
 
+    "$compiler" -std=c++17 -Wall -Wextra -mmacosx-version-min=13.0 -fobjc-arc \
+        helper-session.mm -framework Foundation -framework CoreFoundation \
+        -framework Security -framework SystemConfiguration -o "$build/helper-session"
+    "$build/helper-session"
+
     # Never register or start a privileged service on CI.
     mkdir -p "$build/Moonlight.app/Contents"
     bash ../../scripts/build-keyboard-helper.sh "$build/Moonlight.app"
