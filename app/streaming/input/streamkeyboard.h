@@ -44,6 +44,7 @@ private:
     bool m_Active = false;
     bool m_Retry = false;
     Clock::time_point m_NextAttempt{};
+    Clock::time_point m_CheckAccess{};
 };
 
 } // namespace MacKeyboard

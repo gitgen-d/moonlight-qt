@@ -117,6 +117,7 @@ CenteredGridView {
         active: !!pcGrid.computerModel && !!pcGrid.computerModel.keyboardPicker
         sourceComponent: KeyboardDialog {
             picker: pcGrid.computerModel.keyboardPicker
+            navigation: SdlGamepadKeyNavigation
         }
     }
 

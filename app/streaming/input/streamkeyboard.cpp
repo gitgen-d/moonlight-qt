@@ -60,18 +60,30 @@ void StreamKeyboard::connectDevice()
 {
     m_Retry = false;
     const std::string id = m_Binding.id.toStdString();
-    auto lease = std::make_unique<Lease>(m_Binding.id);
-    Result result = Result::Busy;
-    if (lease->acquired()) {
-        result = m_Capture.open(id, [this](unsigned usage, bool down) {
+    // Resolve and lease the current USB attachment, even for a remembered
+    // identity. The second scan inside open() must find that exact attachment.
+    std::unique_ptr<Lease> lease;
+    Result result = Result::Missing;
+    for (const auto& board : devices()) {
+        if (id != board.attachmentId && id != board.id) {
+            continue;
+        }
+        lease = std::make_unique<Lease>(QString::fromStdString(board.attachmentId));
+        if (!lease->acquired()) {
+            result = Result::Busy;
+            break;
+        }
+        result = m_Capture.open(board.attachmentId, [this](unsigned usage, bool down) {
             m_Route.input(usage, down);
         });
+        break;
     }
 
     switch (result) {
     case Result::Active:
         m_Lease = std::move(lease);
         m_Active = true;
+        m_CheckAccess = Clock::now() + std::chrono::seconds(1);
         m_Route.setConnected(true);
         setStatus(m_Binding.alias.isEmpty() ? label("Dedicated keyboard", "専用キーボード") : m_Binding.alias);
         return;
@@ -110,6 +122,13 @@ void StreamKeyboard::stop()
 
 int StreamKeyboard::pump()
 {
+    if (m_Active && Clock::now() >= m_CheckAccess) {
+        m_CheckAccess = Clock::now() + std::chrono::seconds(1);
+        if (!hasPermission()) {
+            stop();
+            setStatus(label("Check Input Monitoring", "入力監視の許可が必要"));
+        }
+    }
     if (m_Active && !m_Capture.pump()) {
         stop();
         m_Retry = m_Binding.reconnect;

@@ -182,14 +182,42 @@ struct Inventory {
         static std::mutex mutex;
         std::lock_guard<std::mutex> lock(mutex);
         history.observe(ids);
+        // Remember serial collisions across processes and restarts. Only
+        // identifiers of duplicate external keyboards are recorded.
+        bool dirty = false;
+        for (const auto& entry : ids) {
+            if (entry.serialId.empty()) {
+                continue;
+            }
+            const std::string key = "KeyboardDuplicate-" + entry.serialId;
+            auto name = CFStringCreateWithCString(nullptr, key.c_str(), kCFStringEncodingASCII);
+            if (!name) {
+                history.markAmbiguous(entry.serialId);
+                continue;
+            }
+            if (CFPreferencesGetAppBooleanValue(name, kCFPreferencesCurrentApplication, nullptr)) {
+                history.markAmbiguous(entry.serialId);
+            }
+            else if (history.preferred(entry) == entry.attachmentId) {
+                CFPreferencesSetAppValue(name, kCFBooleanTrue, kCFPreferencesCurrentApplication);
+                dirty = true;
+            }
+            CFRelease(name);
+        }
+        if (dirty) {
+            CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
+        }
         for (size_t i = 0; i < boards.size(); ++i) {
             auto& d = boards[i].descriptor;
+            d.attachmentId = ids[i].attachmentId;
             d.id = history.preferred(ids[i]);
             d.persistent = persistentId(d.id);
         }
         return history.select(ids, requested, selected);
     }
 };
+
+} // namespace
 
 bool hasPermission()
 {
@@ -198,8 +226,6 @@ bool hasPermission()
     }
     return true;
 }
-
-} // namespace
 
 std::vector<Device> devices()
 {

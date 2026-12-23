@@ -107,7 +107,14 @@ bool Lease::acquired() const
 bool inUse(const QString& id)
 {
     const QString path = lockPath(id);
-    return !path.isEmpty() && QFileInfo::exists(path);
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        return false;
+    }
+    // A previous instance may have crashed. Let QLockFile validate the
+    // owning process rather than assuming the existence of a live owner.
+    QLockFile probe(path);
+    probe.setStaleLockTime(0);
+    return !probe.tryLock(0);
 }
 
 } // namespace MacKeyboard

@@ -35,6 +35,10 @@ int main()
     assert(ids.select(boards, a, index) == Result::Ambiguous);
     assert(ids.preferred(boards[0]) == "attach:boot:2");
     assert(ids.select(boards, "attach:boot:1", index) == Result::Active && index == 1);
+    Identity::History later;
+    later.markAmbiguous(a);
+    assert(later.select({boards[0]}, a, index) == Result::Ambiguous);
+    assert(later.select({boards[0]}, "attach:boot:2", index) == Result::Active);
     boards.pop_back();
     ids.observe(boards);
     assert(ids.select(boards, a, index) == Result::Ambiguous);

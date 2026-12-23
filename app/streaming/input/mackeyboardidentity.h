@@ -23,6 +23,13 @@ inline bool usableSerial(const std::string& serial)
 // selection in this process, even if one of the devices disappears.
 class History {
 public:
+    void markAmbiguous(const std::string& id)
+    {
+        if (persistentId(id)) {
+            m_Ambiguous.insert(id);
+        }
+    }
+
     void observe(const std::vector<Entry>& entries)
     {
         std::set<std::string> seen;

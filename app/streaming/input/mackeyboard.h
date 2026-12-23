@@ -12,6 +12,9 @@ struct Device {
     std::string name;
     std::string detail;
     bool persistent;
+    // Also expose the exact USB attachment. UI snapshots and leases must
+    // always refer to this instance, even when a serial is remembered.
+    std::string attachmentId;
 };
 
 enum class Result { Active, Missing, Ambiguous, Busy, Permission, Error };
@@ -19,6 +22,7 @@ enum class Result { Active, Missing, Ambiguous, Busy, Permission, Error };
 // Enumeration reads metadata only. Ask for Input Monitoring from a UI action.
 std::vector<Device> devices();
 bool requestPermission();
+bool hasPermission();
 
 inline bool persistentId(const std::string& id)
 {

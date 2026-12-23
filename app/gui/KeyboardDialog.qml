@@ -8,6 +8,7 @@ NavigableDialog {
     id: dialog
 
     property var picker
+    property var navigation
     property string pcUuid
     property string pcName
     property string wantedId
@@ -18,7 +19,8 @@ NavigableDialog {
     readonly property string menuLabel: ja ? "キーボード設定…" : qsTr("Keyboard settings…")
     readonly property bool dedicated: mode.currentIndex === 2
     readonly property var selected: device.currentIndex >= 0 && device.currentIndex < choices.length &&
-                                    choices[device.currentIndex].deviceId === wantedId ?
+                                    (choices[device.currentIndex].deviceId === wantedId ||
+                                     (wantedId && choices[device.currentIndex].stableId === wantedId)) ?
                                         choices[device.currentIndex] : null
     readonly property bool testing: !!picker && picker.status === "testing"
 
@@ -34,7 +36,8 @@ NavigableDialog {
         mode.currentIndex = saved.mode
         wantedId = saved.deviceId
         nickname.text = saved.name
-        reconnect.checked = saved.reconnect
+        remember.checked = wantedId.indexOf("usb:") === 0
+        reconnect.checked = saved.reconnect && remember.checked
         refresh()
         area.contentY = 0
         open()
@@ -46,7 +49,9 @@ NavigableDialog {
         // Never substitute the first device for a missing or ambiguous selection.
         device.currentIndex = -1
         for (var i = 0; i < choices.length; ++i) {
-            if (choices[i].deviceId === wantedId) {
+            if (wantedId && (choices[i].deviceId === wantedId || choices[i].stableId === wantedId)) {
+                if (!choices[i].persistent)
+                    remember.checked = false
                 device.currentIndex = i
                 break
             }
@@ -87,8 +92,14 @@ NavigableDialog {
         return ""
     }
 
-    onOpened: mode.forceActiveFocus(Qt.TabFocus)
-    onAboutToHide: if (picker) picker.cancelTest()
+    onOpened: {
+        if (navigation) navigation.setUiNavMode(true)
+        mode.forceActiveFocus(Qt.TabFocus)
+    }
+    onAboutToHide: {
+        if (picker) picker.cancelTest()
+        if (navigation) navigation.setUiNavMode(false)
+    }
 
     contentItem: Flickable {
         id: area
@@ -114,10 +125,13 @@ NavigableDialog {
 
             ComboBox {
                 id: mode
+                objectName: "keyboardMode"
                 Layout.fillWidth: true
                 enabled: !dialog.testing
                 model: dialog.ja ? ["標準", "キーボード転送なし", "専用キーボード"] :
                                    [qsTr("Standard"), qsTr("Keyboard input off"), qsTr("Dedicated keyboard")]
+                popup.onAboutToShow: if (dialog.navigation) dialog.navigation.setUiNavMode(false)
+                popup.onAboutToHide: if (dialog.navigation) dialog.navigation.setUiNavMode(dialog.visible)
                 onActivated: dialog.refresh()
             }
 
@@ -140,6 +154,7 @@ NavigableDialog {
 
                 ComboBox {
                     id: device
+                    objectName: "keyboardDevice"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     enabled: !dialog.testing && count > 0
@@ -147,12 +162,16 @@ NavigableDialog {
                     textRole: "label"
                     displayText: dialog.selected ? dialog.selected.label :
                                  (dialog.ja ? "USBキーボードを選択" : qsTr("Select a USB keyboard"))
+                    popup.onAboutToShow: if (dialog.navigation) dialog.navigation.setUiNavMode(false)
+                    popup.onAboutToHide: if (dialog.navigation) dialog.navigation.setUiNavMode(dialog.visible)
                     onActivated: {
                         var entry = dialog.choices[currentIndex]
-                        if (entry && entry.deviceId !== dialog.wantedId) {
+                        if (entry && entry.deviceId !== dialog.wantedId &&
+                            (!entry.stableId || entry.stableId !== dialog.wantedId)) {
                             dialog.picker.cancelTest()
                             dialog.wantedId = entry.deviceId
                             nickname.clear()
+                            remember.checked = false
                             reconnect.checked = false
                         }
                     }
@@ -167,6 +186,7 @@ NavigableDialog {
 
             TextField {
                 id: nickname
+                objectName: "keyboardNickname"
                 Layout.fillWidth: true
                 visible: dialog.dedicated
                 enabled: !!dialog.selected && !dialog.testing
@@ -175,9 +195,28 @@ NavigableDialog {
             }
 
             CheckBox {
-                id: reconnect
+                id: remember
+                objectName: "keyboardRemember"
                 visible: dialog.dedicated
                 enabled: !!dialog.selected && dialog.selected.persistent && !dialog.testing
+                text: dialog.ja ? "USBの個体IDで記憶する" : qsTr("Remember this keyboard by its USB ID")
+                onCheckedChanged: if (!checked) reconnect.checked = false
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: dialog.dedicated && !!dialog.selected && dialog.selected.persistent
+                wrapMode: Text.Wrap
+                text: dialog.ja ?
+                      "同型を使う場合は全台を接続し、IDが異なることを確認してから記憶してください。オフの場合は抜き差し後に再選択が必要です。" :
+                      qsTr("Connect identical keyboards together and verify distinct IDs before remembering one. Otherwise select again after unplugging.")
+            }
+
+            CheckBox {
+                id: reconnect
+                objectName: "keyboardReconnect"
+                visible: dialog.dedicated
+                enabled: remember.enabled && remember.checked
                 text: dialog.ja ? "同じキーボードの再接続時に自動で再開" : qsTr("Resume when the same keyboard reconnects")
             }
 
@@ -185,7 +224,9 @@ NavigableDialog {
                 visible: dialog.dedicated
                 Layout.fillWidth: true
                 Button {
-                    enabled: !!dialog.selected && !dialog.selected.busy
+                    objectName: "keyboardTest"
+                    // The list is a snapshot. The actual lease is checked on every attempt.
+                    enabled: !!dialog.selected
                     text: dialog.testing ? (dialog.ja ? "確認を中止" : qsTr("Stop test")) :
                                            (dialog.ja ? "入力を確認（5秒）" : qsTr("Test input (5s)"))
                     ToolTip.visible: hovered && !dialog.testing
@@ -195,7 +236,7 @@ NavigableDialog {
                         if (dialog.testing)
                             dialog.picker.cancelTest()
                         else
-                            dialog.picker.test(dialog.wantedId)
+                            dialog.picker.test(dialog.selected.deviceId)
                     }
                 }
                 Button {
@@ -209,6 +250,7 @@ NavigableDialog {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 wrapMode: Text.Wrap
+                objectName: "keyboardFeedback"
                 text: dialog.feedback(dialog.picker ? dialog.picker.status : "")
                 font.bold: true
             }
@@ -230,12 +272,14 @@ NavigableDialog {
             DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
         }
         Button {
+            objectName: "keyboardSave"
             text: dialog.ja ? "保存" : qsTr("Save")
             enabled: !dialog.testing && (!dialog.dedicated || !!dialog.selected)
             DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
             onClicked: {
-                if (dialog.picker.save(dialog.pcUuid, mode.currentIndex, dialog.wantedId,
-                                       nickname.text, reconnect.checked))
+                if (dialog.picker.save(dialog.pcUuid, mode.currentIndex,
+                                       dialog.selected ? dialog.selected.deviceId : "",
+                                       nickname.text, reconnect.checked, remember.checked))
                     dialog.accept()
             }
         }

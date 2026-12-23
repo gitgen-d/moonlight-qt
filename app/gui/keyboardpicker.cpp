@@ -34,7 +34,7 @@ QVariantList KeyboardPicker::devices() const
 {
     QVariantList list;
     for (const auto& device : MacKeyboard::devices()) {
-        const auto id = QString::fromStdString(device.id);
+        const auto id = QString::fromStdString(device.attachmentId);
         // The stock ComboBox delegate may auto-detect rich text in USB product names.
         auto name = QString::fromStdString(device.name).simplified();
         name.replace('<', QChar(0x2039));
@@ -44,6 +44,7 @@ QVariantList KeyboardPicker::devices() const
             { "label", name.left(40) + QStringLiteral("  ·  ") + detail },
             { "deviceId", id },
             { "persistent", device.persistent },
+            { "stableId", device.persistent ? QString::fromStdString(device.id) : QString() },
             { "busy", MacKeyboard::inUse(id) }
         });
     }
@@ -51,7 +52,7 @@ QVariantList KeyboardPicker::devices() const
 }
 
 bool KeyboardPicker::save(const QString& uuid, int mode, const QString& deviceId,
-                          const QString& name, bool reconnect)
+                          const QString& name, bool reconnect, bool remember)
 {
     using MacKeyboard::Binding;
 
@@ -65,14 +66,18 @@ bool KeyboardPicker::save(const QString& uuid, int mode, const QString& deviceId
     if (value.mode == Binding::Dedicated) {
         // The device list may have changed since the dialog was opened.
         for (const auto& device : MacKeyboard::devices()) {
-            if (deviceId == QString::fromStdString(device.id)) {
+            if (deviceId == QString::fromStdString(device.attachmentId)) {
                 if (!value.id.isEmpty()) {
                     finish(QStringLiteral("missing"));
                     return false;
                 }
-                value.id = deviceId;
+                if (remember && !device.persistent) {
+                    finish(QStringLiteral("missing"));
+                    return false;
+                }
+                value.id = remember ? QString::fromStdString(device.id) : deviceId;
                 value.alias = name.trimmed().left(40);
-                value.reconnect = device.persistent && reconnect;
+                value.reconnect = remember && reconnect;
             }
         }
         if (value.id.isEmpty()) {

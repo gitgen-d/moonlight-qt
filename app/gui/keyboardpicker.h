@@ -24,7 +24,7 @@ public:
     Q_INVOKABLE QVariantMap binding(const QString& uuid) const;
     Q_INVOKABLE QVariantList devices() const;
     Q_INVOKABLE bool save(const QString& uuid, int mode, const QString& deviceId,
-                          const QString& name, bool reconnect);
+                          const QString& name, bool reconnect, bool remember);
     Q_INVOKABLE void requestAccess();
     Q_INVOKABLE void test(const QString& deviceId);
     Q_INVOKABLE void cancelTest();
