@@ -25,6 +25,32 @@
 #define GET_KEYPRESS_EXTENDED_MODIFIER(x) ((char)(((x) >> 16) & 0xFF))
 #define GET_KEYPRESS_FLAGS(x) ((char)(((x) >> 24) & 0xFF))
 
+void SdlInputHandler::handleLocalShortcut(SDL_Scancode scancode)
+{
+    for (const auto& item : m_SpecialKeyCombos) {
+        if (!item.enabled || item.scanCode != scancode) {
+            continue;
+        }
+        // Local UI only. In particular, don't send clipboard text, close
+        // the host app or grab the unassigned Mac keyboard.
+        switch (item.keyCombo) {
+        case KeyComboQuit:
+        case KeyComboUngrabInput:
+        case KeyComboToggleFullScreen:
+        case KeyComboToggleStatsOverlay:
+        case KeyComboToggleMouseMode:
+        case KeyComboToggleCursorHide:
+        case KeyComboToggleMinimize:
+        case KeyComboTogglePointerRegionLock:
+            performSpecialKeyCombo(item.keyCombo);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+}
+
 void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 {
     switch (combo) {
@@ -48,7 +74,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
         // Force raise all keys to ensure they aren't stuck,
         // since we won't get their key up events.
-        raiseAllKeys();
+        if (m_SystemKeyboardEnabled) {
+            raiseAllKeys();
+        }
         break;
 
     case KeyComboToggleFullScreen:
@@ -58,7 +86,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
         // Force raise all keys just be safe across this full-screen/windowed
         // transition just in case key events get lost.
-        raiseAllKeys();
+        if (m_SystemKeyboardEnabled) {
+            raiseAllKeys();
+        }
         break;
 
     case KeyComboToggleStatsOverlay:

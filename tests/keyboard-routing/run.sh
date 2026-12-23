@@ -15,6 +15,6 @@ compiler="${CXX:-c++}"
 if [ "$(uname -s)" = Darwin ]; then
     "$compiler" -std=c++17 -Wall -Wextra -Wpedantic smoke.cpp \
         ../../app/streaming/input/mackeyboard.cpp \
-        -framework IOKit -framework CoreFoundation -o "$build/smoke"
+        -framework IOKit -framework CoreFoundation -framework CoreGraphics -o "$build/smoke"
     "$build/smoke"
 fi

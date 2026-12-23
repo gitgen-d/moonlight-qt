@@ -3,6 +3,7 @@
 
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hid/IOHIDKeys.h>
 #include <IOKit/hid/IOHIDLib.h>
@@ -222,7 +223,7 @@ struct Inventory {
 bool hasPermission()
 {
     if (__builtin_available(macOS 10.15, *)) {
-        return IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted;
+        return CGPreflightListenEventAccess();
     }
     return true;
 }
@@ -243,7 +244,7 @@ bool requestPermission()
 {
     if (__builtin_available(macOS 10.15, *)) {
         if (!hasPermission()) {
-            IOHIDRequestAccess(kIOHIDRequestTypeListenEvent);
+            CGRequestListenEventAccess();
         }
     }
     return hasPermission();

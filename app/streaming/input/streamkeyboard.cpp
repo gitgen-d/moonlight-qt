@@ -168,16 +168,8 @@ bool StreamKeyboard::consumeLocal(const SDL_KeyboardEvent& event)
                 }
             }
             break;
-        case SDL_SCANCODE_Q: {
-            SDL_Event quit{};
-            quit.type = SDL_QUIT;
-            SDL_PushEvent(&quit);
-            break;
-        }
-        case SDL_SCANCODE_Z:
-            m_Handler.setCaptureActive(!m_Handler.isCaptureActive());
-            break;
         default:
+            m_Handler.handleLocalShortcut(event.keysym.scancode);
             break;
         }
     }

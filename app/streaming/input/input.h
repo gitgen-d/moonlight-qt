@@ -100,6 +100,8 @@ public:
 
     void setSystemKeyboardEnabled(bool enabled) { m_SystemKeyboardEnabled = enabled; }
 
+    void handleLocalShortcut(SDL_Scancode scancode);
+
     void handleMouseButtonEvent(SDL_MouseButtonEvent* event);
 
     void handleMouseMotionEvent(SDL_MouseMotionEvent* event);

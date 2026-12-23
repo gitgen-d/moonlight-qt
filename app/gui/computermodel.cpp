@@ -156,6 +156,9 @@ void ComputerModel::deleteComputer(QString uuid)
                 m_PairingComputerUuid.clear();
             }
 
+#ifdef Q_OS_DARWIN
+            MacKeyboard::saveBinding(uuid, {});
+#endif
             m_ComputerManager->deleteHost(m_Computers[i]);
 
             // Remove the item from our model
