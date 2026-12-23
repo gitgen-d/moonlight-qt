@@ -73,9 +73,9 @@ void StreamKeyboard::connectDevice()
             result = Result::Busy;
             break;
         }
-        result = m_Capture.open(board.attachmentId, [this](unsigned usage, bool down) {
+        result = m_Capture.open(id, [this](unsigned usage, bool down) {
             m_Route.input(usage, down);
-        });
+        }, board.attachmentId);
         break;
     }
 

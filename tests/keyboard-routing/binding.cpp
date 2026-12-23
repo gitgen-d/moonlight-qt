@@ -82,5 +82,11 @@ int main(int argc, char** argv)
     settings.setValue("KeyboardBindings/v1/626164", "broken");
     settings.sync();
     expect(loadBinding("bad").mode == Binding::Disabled, "corrupted preference fails closed");
+    settings.setValue("KeyboardBindings/v1/626164", QVariantMap{
+        {"mode", "dedicated"}, {"id", a}, {"reconnect", true}
+    });
+    settings.sync();
+    expect(loadBinding("bad").mode == Binding::Disabled, "legacy serial requires explicit approval");
+    expect(!saveBinding("host/a", {Binding::Dedicated, "usb:bad", {}, true}), "reject malformed ID");
     std::cout << "Settings and cross-process keyboard lease checks passed\n";
 }

@@ -39,12 +39,16 @@ Binding loadBinding(const QString& uuid)
     // forwarding from the laptop keyboard.
     const QVariantMap record = value.toMap();
     const QString id = record.value(QStringLiteral("id")).toString();
+    // Early builds stored serial-derived IDs without an explicit opt-in.
+    // Those settings cannot silently authorize a different USB attachment.
+    const bool remembered = persistentId(id.toStdString()) &&
+                            record.value(QStringLiteral("remember")).toBool();
     if (record.value(QStringLiteral("mode")).toString() != QStringLiteral("dedicated") ||
-        id.isEmpty()) {
+        (!remembered && !id.startsWith(QStringLiteral("attach:")))) {
         return disabled;
     }
     return {Binding::Dedicated, id, record.value(QStringLiteral("alias")).toString(),
-            record.value(QStringLiteral("reconnect")).toBool() && persistentId(id.toStdString())};
+            record.value(QStringLiteral("reconnect")).toBool() && remembered};
 }
 
 bool saveBinding(const QString& uuid, const Binding& binding)
@@ -62,14 +66,16 @@ bool saveBinding(const QString& uuid, const Binding& binding)
         settings.setValue(key, QVariantMap{{QStringLiteral("mode"), QStringLiteral("disabled")}});
     }
     else {
-        if (binding.id.isEmpty()) {
+        const bool remembered = persistentId(binding.id.toStdString());
+        if (!remembered && !binding.id.startsWith(QStringLiteral("attach:"))) {
             return false;
         }
         settings.setValue(key, QVariantMap{
             {QStringLiteral("mode"), QStringLiteral("dedicated")},
             {QStringLiteral("id"), binding.id},
             {QStringLiteral("alias"), binding.alias.trimmed().left(64)},
-            {QStringLiteral("reconnect"), binding.reconnect && persistentId(binding.id.toStdString())}
+            {QStringLiteral("remember"), remembered},
+            {QStringLiteral("reconnect"), binding.reconnect && remembered}
         });
     }
     settings.sync();

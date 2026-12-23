@@ -46,7 +46,8 @@ public:
                entry.serialId : entry.attachmentId;
     }
 
-    Result select(const std::vector<Entry>& entries, const std::string& id, std::size_t& index) const
+    Result select(const std::vector<Entry>& entries, const std::string& id, std::size_t& index,
+                  const std::string& leasedAttachment = {}) const
     {
         if (id.empty()) {
             return Result::Missing;
@@ -63,6 +64,12 @@ public:
                 index = i;
                 result = Result::Active;
             }
+        }
+        // Re-check both the selected identity and the lease after rescanning.
+        // Even the same keyboard needs a new lease if it was replugged.
+        if (result == Result::Active && !leasedAttachment.empty() &&
+            entries[index].attachmentId != leasedAttachment) {
+            return Result::Missing;
         }
         return result;
     }

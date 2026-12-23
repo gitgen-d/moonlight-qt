@@ -39,7 +39,8 @@ public:
     Capture(const Capture&) = delete;
     Capture& operator=(const Capture&) = delete;
 
-    Result open(const std::string& id, std::function<void(unsigned, bool)> callback);
+    Result open(const std::string& id, std::function<void(unsigned, bool)> callback,
+                const std::string& leasedAttachment = {});
     bool pump();
     void close();
 

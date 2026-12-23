@@ -118,7 +118,7 @@ struct Inventory {
     std::vector<Board> boards;
     std::vector<Identity::Entry> ids;
 
-    Result scan(const std::string& requested, size_t& selected)
+    Result scan(const std::string& requested, size_t& selected, const std::string& leasedAttachment = {})
     {
         // Enumerate services without opening an IOHIDManager on every keyboard.
         io_iterator_t iter = IO_OBJECT_NULL;
@@ -214,7 +214,7 @@ struct Inventory {
             d.id = history.preferred(ids[i]);
             d.persistent = persistentId(d.id);
         }
-        return history.select(ids, requested, selected);
+        return history.select(ids, requested, selected, leasedAttachment);
     }
 };
 
@@ -306,10 +306,11 @@ struct Capture::State {
 Capture::Capture() = default;
 Capture::~Capture() = default;
 
-Result Capture::open(const std::string& id, std::function<void(unsigned, bool)> callback)
+Result Capture::open(const std::string& id, std::function<void(unsigned, bool)> callback,
+                     const std::string& leasedAttachment)
 {
     close();
-    if (id.empty() || !callback) {
+    if (id.empty() || !callback || (persistentId(id) && leasedAttachment.empty())) {
         return Result::Error;
     }
     if (!hasPermission()) {
@@ -317,7 +318,7 @@ Result Capture::open(const std::string& id, std::function<void(unsigned, bool)> 
     }
     Inventory inventory;
     size_t index = 0;
-    const auto status = inventory.scan(id, index);
+    const auto status = inventory.scan(id, index, leasedAttachment);
     if (status != Result::Active) {
         return status;
     }
