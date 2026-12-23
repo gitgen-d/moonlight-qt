@@ -1,0 +1,26 @@
+name: Keyboard routing
+on:
+  push:
+    branches:
+      - codex/macos-keyboard-routing
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keyboard-routing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test keyboard isolation and key release
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Wpedantic tests/keyboard-routing/test.cpp -o "$RUNNER_TEMP/test-routing"
+          "$RUNNER_TEMP/test-routing"
