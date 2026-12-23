@@ -22,7 +22,7 @@ NavigableDialog {
                                     (choices[device.currentIndex].deviceId === wantedId ||
                                      (wantedId && choices[device.currentIndex].stableId === wantedId)) ?
                                         choices[device.currentIndex] : null
-    readonly property bool testing: !!picker && picker.status === "testing"
+    readonly property bool testing: !!picker && (picker.status === "testing" || picker.status === "connecting")
     readonly property string helperState: dedicated && picker ? picker.helperStatus : ""
     readonly property bool helperRegistered: helperState === "enabled" || helperState === "approval"
     property bool confirmRemoval: false
@@ -31,6 +31,7 @@ NavigableDialog {
     onTestingChanged: confirmRemoval = false
 
     width: Math.min(540, window.width - 24)
+    height: Math.min(implicitHeight, Math.max(100, window.height - 24))
     title: ja ? "キーボード設定" : qsTr("Keyboard settings")
     closePolicy: Popup.CloseOnEscape
 
@@ -87,8 +88,10 @@ NavigableDialog {
 
     function feedback(status) {
         switch (status) {
-        case "testing": return ja ? "5秒以内に選んだキーボードのキーを1つ押してください。" :
-                                     qsTr("Within 5 seconds, press a key on the selected keyboard.")
+        case "connecting": return ja ? "専有を確認中です。案内が出るまでキーを押さずにお待ちください。" :
+                                       qsTr("Waiting for exclusive access. Wait for the prompt before pressing a key.")
+        case "testing": return ja ? "専有中です。選んだキーボードのキーを1つ押してください。" :
+                                     qsTr("Keyboard reserved. Press a key on the selected keyboard.")
         case "verified": return ja ? "選んだキーボードの入力を確認しました。" :
                                       qsTr("Key press detected on the selected keyboard.")
         case "timeout": return ja ? "入力を確認できませんでした。選択を確認してください。" :
@@ -166,8 +169,17 @@ NavigableDialog {
                 objectName: "keyboardMode"
                 Layout.fillWidth: true
                 enabled: !dialog.testing
-                model: dialog.ja ? ["標準", "キーボード転送なし", "専用キーボード"] :
-                                   [qsTr("Standard"), qsTr("Keyboard input off"), qsTr("Dedicated keyboard")]
+                // Replacing a ComboBox model during a language change silently
+                // resets currentIndex and can turn a saved dedicated binding off.
+                readonly property var labels: dialog.ja ? ["標準", "キーボード転送なし", "専用キーボード"] :
+                                                          [qsTr("Standard"), qsTr("Keyboard input off"), qsTr("Dedicated keyboard")]
+                model: 3
+                displayText: labels[currentIndex] || ""
+                delegate: ItemDelegate {
+                    width: mode.width
+                    text: mode.labels[index]
+                    highlighted: mode.highlightedIndex === index
+                }
                 popup.onAboutToShow: if (dialog.navigation) dialog.navigation.setUiNavMode(false)
                 popup.onAboutToHide: if (dialog.navigation) dialog.navigation.setUiNavMode(dialog.visible)
                 onActivated: dialog.refresh()
@@ -235,6 +247,8 @@ NavigableDialog {
             CheckBox {
                 id: remember
                 objectName: "keyboardRemember"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 visible: dialog.dedicated
                 enabled: !!dialog.selected && dialog.selected.persistent && !dialog.testing
                 text: dialog.ja ? "USBの個体IDで記憶する" : qsTr("Remember this keyboard by its USB ID")
@@ -253,6 +267,8 @@ NavigableDialog {
             CheckBox {
                 id: reconnect
                 objectName: "keyboardReconnect"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 visible: dialog.dedicated
                 enabled: remember.enabled && remember.checked
                 text: dialog.ja ? "同じキーボードの再接続時に自動で再開" : qsTr("Resume when the same keyboard reconnects")
@@ -297,8 +313,18 @@ NavigableDialog {
                 font.bold: true
             }
 
+            Button {
+                objectName: "keyboardRevealHelper"
+                Layout.fillWidth: true
+                visible: dialog.dedicated && !!dialog.picker && dialog.picker.status === "helperPermission"
+                text: dialog.ja ? "Finderでヘルパーを表示" : qsTr("Reveal helper in Finder")
+                onClicked: dialog.picker.revealHelper()
+            }
+
             ColumnLayout {
                 objectName: "keyboardHelper"
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: form.width
                 Layout.fillWidth: true
                 visible: dialog.dedicated
                 spacing: 6
@@ -325,6 +351,8 @@ NavigableDialog {
                 }
                 GridLayout {
                     objectName: "keyboardHelperActions"
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: form.width
                     Layout.fillWidth: true
                     columns: form.width < 400 ? 1 : 2
                     enabled: !dialog.testing

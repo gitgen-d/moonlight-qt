@@ -124,7 +124,12 @@ jobs:
           program="Contents/Library/LaunchServices/$label"
           test "$(plutil -extract BundleProgram raw -o - "$plist")" = "$program"
           test "$(plutil -extract Label raw -o - "$plist")" = "$label"
+          test "$(/usr/libexec/PlistBuddy -c "Print :MachServices:$label" "$plist")" = true
+          test "$(plutil -convert xml1 -o - "$plist" | grep -c '<key>')" = 4
           lipo "$app/$program" -verify_arch arm64 x86_64
+          for binary in "$exe" "$app/Contents/Frameworks/QtCore.framework/QtCore" "$app/$program"; do
+            xcrun vtool -show-build "$binary"
+          done
           codesign --verify --strict --all-architectures -R "=identifier \"$label\"" "$app/$program"
           status=0
           "$app/$program" || status=$?

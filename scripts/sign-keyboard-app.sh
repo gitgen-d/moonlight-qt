@@ -56,6 +56,9 @@ check_bundle() {
        $(plutil -extract Label raw -o - "$plist") == "$helper_id" &&
        $(plutil -extract BundleProgram raw -o - "$plist") == "$program" ]] ||
         fail "Unexpected app or launch daemon metadata."
+    [[ $(/usr/libexec/PlistBuddy -c "Print :MachServices:$helper_id" "$plist") == true &&
+       $(plutil -convert xml1 -o - "$plist" | grep -c '<key>') -eq 4 ]] ||
+        fail "Unexpected daemon services or launch options."
     codesign --verify --deep --strict --all-architectures "$app"
 }
 

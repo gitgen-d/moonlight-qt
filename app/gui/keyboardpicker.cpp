@@ -138,6 +138,11 @@ void KeyboardPicker::openHelperSettings()
     MacKeyboard::openHelperSettings();
 }
 
+void KeyboardPicker::revealHelper()
+{
+    MacKeyboard::revealHelper();
+}
+
 static QString captureError(MacKeyboard::Result result)
 {
     using MacKeyboard::Result;
@@ -178,17 +183,19 @@ void KeyboardPicker::test(const QString& deviceId)
 
     // Consume only the first press on the chosen device. No key value is kept or sent.
     m_KeyPressed = false;
+    // Include the connection handshake in the probe limit. The server's
+    // independent five-second limit begins before it opens the device.
+    m_Elapsed.start();
     const auto attachment = deviceId.toStdString();
     const auto result = m_Capture.open(attachment, attachment, true, [this](unsigned, bool down) {
         m_KeyPressed |= down;
     });
-    if (result != Result::Active) {
+    if (result != Result::Active && result != Result::Connecting) {
         finish(captureError(result));
         return;
     }
-    m_Elapsed.start();
     m_Timer.start(15);
-    m_Status = QStringLiteral("testing");
+    m_Status = result == Result::Connecting ? QStringLiteral("connecting") : QStringLiteral("testing");
     emit statusChanged();
 }
 
@@ -199,8 +206,15 @@ void KeyboardPicker::poll()
         return;
     }
     const auto result = m_Capture.pump();
+    if (result == MacKeyboard::Result::Connecting) {
+        return;
+    }
     if (result != MacKeyboard::Result::Active) {
         finish(captureError(result));
+    }
+    else if (m_Status == QStringLiteral("connecting")) {
+        m_Status = QStringLiteral("testing");
+        emit statusChanged();
     }
     else if (m_KeyPressed) {
         finish(QStringLiteral("verified"));

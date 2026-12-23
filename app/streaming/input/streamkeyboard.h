@@ -32,6 +32,7 @@ private:
     using Clock = std::chrono::steady_clock;
     void connectDevice();
     void reportFailure(Result result);
+    void ready();
     void setStatus(const QString& status);
     void forward(unsigned usage, bool down, unsigned modifiers);
 
@@ -43,6 +44,7 @@ private:
     std::unique_ptr<Lease> m_Lease;
     KeyboardSource m_Capture;
     bool m_Active = false;
+    bool m_Connecting = false;
     bool m_Retry = false;
     Clock::time_point m_NextAttempt{};
 };

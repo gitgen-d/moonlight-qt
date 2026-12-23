@@ -50,6 +50,17 @@ uint32_t numberProperty(IOHIDDeviceRef device, CFStringRef key)
     return static_cast<uint32_t>(n);
 }
 
+// Treat malformed built-in markers conservatively on both the HID service
+// and the USB ancestor. Registry properties may be CFBoolean or CFNumber.
+static bool builtIn(CFTypeRef value)
+{
+    if (!value || value == kCFBooleanFalse) return false;
+    int64_t flag = 0;
+    return CFGetTypeID(value) != CFNumberGetTypeID() ||
+           !CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &flag) ||
+           flag != 0;
+}
+
 // A virtual keyboard can report "USB". Require the actual USB ancestor,
 // and use its registry ID to group all keyboard interfaces on the board.
 uint64_t usbDevice(io_service_t service)
@@ -62,7 +73,7 @@ uint64_t usbDevice(io_service_t service)
             IOObjectConformsTo(service, "IOUSBDevice")) {
             uint64_t id = 0;
             auto internal = IORegistryEntryCreateCFProperty(service, CFSTR("Built-In"), nullptr, 0);
-            if (internal != kCFBooleanTrue) {
+            if (!builtIn(internal)) {
                 IORegistryEntryGetRegistryEntryID(service, &id);
             }
             if (internal) {
@@ -132,8 +143,7 @@ struct Inventory {
             if (!device ||
                 !IOHIDDeviceConformsTo(device.get(), kHIDPage_GenericDesktop, kHIDUsage_GD_Keyboard) ||
                 stringProperty(device.get(), CFSTR(kIOHIDTransportKey)) != "USB" ||
-                IOHIDDeviceGetProperty(device.get(), CFSTR(kIOHIDBuiltInKey)) == kCFBooleanTrue ||
-                numberProperty(device.get(), CFSTR(kIOHIDBuiltInKey))) {
+                builtIn(IOHIDDeviceGetProperty(device.get(), CFSTR(kIOHIDBuiltInKey)))) {
                 IOObjectRelease(service);
                 continue;
             }
@@ -225,9 +235,27 @@ struct Inventory {
 bool hasPermission()
 {
     if (__builtin_available(macOS 10.15, *)) {
+#ifdef MOONLIGHT_HID_DAEMON
+        // A launch daemon has no GUI session. Check its own HID authorization,
+        // in addition to the app's independent Input Monitoring permission.
+        return IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted;
+#else
         return CGPreflightListenEventAccess();
+#endif
     }
     return true;
+}
+
+Result resolve(const std::string& id, std::string& attachment)
+{
+    attachment.clear();
+    Inventory inventory;
+    size_t index = 0;
+    const auto result = inventory.scan(id, index);
+    if (result == Result::Active) {
+        attachment = inventory.boards[index].descriptor.attachmentId;
+    }
+    return result;
 }
 
 std::vector<Device> devices()
@@ -242,6 +270,7 @@ std::vector<Device> devices()
     return list;
 }
 
+#ifndef MOONLIGHT_HID_DAEMON
 bool requestPermission()
 {
     if (__builtin_available(macOS 10.15, *)) {
@@ -251,6 +280,7 @@ bool requestPermission()
     }
     return hasPermission();
 }
+#endif
 
 struct Capture::State {
     std::vector<Handle> interfaces;
@@ -259,6 +289,7 @@ struct Capture::State {
     CFStringRef mode = CFStringCreateWithFormat(nullptr, nullptr, CFSTR("Moonlight.HID.%p"),
                                                 static_cast<void*>(this));
     bool active = false;
+    Result failure = Result::Error;
 
     ~State()
     {
@@ -274,7 +305,11 @@ struct Capture::State {
 
     static void removed(void* context, IOReturn, void*)
     {
-        static_cast<State*>(context)->active = false;
+        auto& state = *static_cast<State*>(context);
+        if (state.active) {
+            state.failure = Result::Missing;
+            state.active = false;
+        }
     }
 
     static void changed(void* context, IOReturn status, void*, IOHIDValueRef value)
@@ -357,13 +392,13 @@ Result Capture::open(const std::string& id, std::function<void(unsigned, bool)> 
     return Result::Active;
 }
 
-bool Capture::pump()
+Result Capture::pump()
 {
     // A callback can request a close. Keep the callback context alive until
     // the current run loop pass returns, and stop dispatching immediately.
     const auto state = m_State;
     if (!state || state->loop != CFRunLoopGetCurrent()) {
-        return false;
+        return Result::Error;
     }
     // A bounded, non-blocking drain on a private mode keeps SDL responsive.
     for (int n = 0; n < 8 && state->active; ++n) {
@@ -375,7 +410,7 @@ bool Capture::pump()
             break;
         }
     }
-    return state->active;
+    return state->active ? Result::Active : state->failure;
 }
 
 void Capture::close()

@@ -31,6 +31,7 @@ public:
     Q_INVOKABLE void enableHelper();
     Q_INVOKABLE void disableHelper();
     Q_INVOKABLE void openHelperSettings();
+    Q_INVOKABLE void revealHelper();
     Q_INVOKABLE void requestAccess();
     Q_INVOKABLE void test(const QString& deviceId);
     Q_INVOKABLE void cancelTest();

@@ -25,8 +25,10 @@ Item {
         property int helperChecks
         property int registrations
         property int removals
+        property int reveals
         property int settingsRequests
 
+        function revealHelper() { reveals++ }
         function refreshHelper() { helperChecks++ }
         function enableHelper() { registrations++; helperStatus = "approval" }
         function disableHelper() { removals++; helperStatus = "notRegistered" }
@@ -89,6 +91,7 @@ Item {
             pickerStub.helperChecks = 0
             pickerStub.registrations = 0
             pickerStub.removals = 0
+            pickerStub.reveals = 0
             pickerStub.settingsRequests = 0
         }
 
@@ -309,6 +312,26 @@ Item {
             compare(pickerStub.registrations, 1)
         }
 
+        function test_helperConnectingAndPermission() {
+            pickerStub.saved = { mode: 2, deviceId: "attach:A", name: "", reconnect: false }
+            pickerStub.helperStatus = "enabled"
+            openSettings()
+            pickerStub.status = "connecting"
+            verify(keyboardDialog.testing)
+            verify(!field("HelperActions").enabled)
+            verify(!field("Save").enabled)
+            verify(!field("RevealHelper").visible)
+            clickButton("Test")
+            compare(pickerStub.status, "")
+            pickerStub.status = "helperPermission"
+            verify(field("RevealHelper").visible)
+            clickButton("RevealHelper")
+            compare(pickerStub.reveals, 1)
+            compare(pickerStub.registrations, 0)
+            pickerStub.status = "permission"
+            verify(!field("RevealHelper").visible)
+        }
+
         function test_helperRemovalRequiresConfirmation() {
             pickerStub.saved = { mode: 2, deviceId: "attach:A", name: "", reconnect: false }
             pickerStub.helperStatus = "enabled"
@@ -348,10 +371,12 @@ Item {
                 openSettings()
                 choose("Mode", 2)
                 tryCompare(field("HelperActions"), "columns", 1)
-                tryVerify(function() {
-                    const area = keyboardDialog.contentItem
-                    return area.contentHeight > area.height && field("HelperSettings").width <= area.width
-                })
+                const area = keyboardDialog.contentItem
+                tryVerify(function() { return area.contentHeight > area.height }, 3000,
+                          "The small dialog should scroll")
+                tryVerify(function() { return field("HelperSettings").width <= area.width }, 3000,
+                          "Helper controls should fit the viewport")
+                verify(keyboardDialog.height <= window.height)
                 clickButton("RefreshHelper")
                 compare(pickerStub.registrations, 0)
             } finally {
@@ -374,6 +399,8 @@ Item {
             verify(field("HelperStatus").text !== unsupported)
             verify(field("HelperStatus").text.indexOf("Ad-hoc") >= 0)
             StreamingPreferences.language = StreamingPreferences.LANG_JA
+            compare(field("Mode").currentIndex, 2)
+            compare(keyboardDialog.selected.deviceId, "attach:A")
             verify(field("HelperStatus").text.indexOf("アドホック") >= 0)
             pickerStub.helperStatus = "unavailable"
             verify(field("RefreshHelper").visible)
@@ -393,7 +420,7 @@ Item {
             compare(field("Feedback").text, keyboardDialog.feedback("busy"))
             verify(keyboardDialog.feedback("privilege") !== keyboardDialog.feedback("permission"))
             const states = ["verified", "timeout", "permission", "granted", "error",
-                            "privilege", "helperDisconnected", "helperDenied", "helperError"]
+                            "privilege", "helperDisconnected", "helperDenied", "helperError", "helperPermission"]
             for (let i = 0; i < states.length; ++i) {
                 pickerStub.status = states[i]
                 verify(field("Feedback").text.length > 0)

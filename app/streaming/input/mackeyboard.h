@@ -20,11 +20,13 @@ struct Device {
 // Also the v1 XPC result codes. Never turn an unknown reply into success.
 enum class Result : int {
     Active = 0, Missing, Ambiguous, Busy, Permission, Error, Privilege,
-    HelperDisconnected, HelperDenied, HelperError, HelperPermission
+    HelperDisconnected, HelperDenied, HelperError, HelperPermission,
+    Connecting // local-only, never accepted as a response on the wire
 };
 
 // Enumeration reads metadata only. Ask for Input Monitoring from a UI action.
 std::vector<Device> devices();
+Result resolve(const std::string& id, std::string& attachment);
 bool requestPermission();
 bool hasPermission();
 
@@ -35,7 +37,8 @@ inline bool persistentId(const std::string& id)
 }
 
 // Create, open, pump and close on the same thread. The callback runs inside
-// pump(). On false, release any keys held remotely and close the capture.
+// pump(). Release held keys and close on failure. Only device removal is
+// eligible for automatic reconnection.
 class Capture {
 public:
     Capture();
@@ -45,7 +48,7 @@ public:
 
     Result open(const std::string& id, std::function<void(unsigned, bool)> callback,
                 const std::string& leasedAttachment = {});
-    bool pump();
+    Result pump();
     void close();
 
 private:

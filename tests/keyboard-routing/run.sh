@@ -24,6 +24,11 @@ if [ "$(uname -s)" = Darwin ]; then
     "$compiler" -std=c++17 -Wall -Wextra -mmacosx-version-min=13.0 -fobjc-arc \
         xpc.mm -framework Foundation -framework Security -o "$build/xpc"
     "$build/xpc"
+    for identifier in com.moonlight-stream.Moonlight io.github.gitgen-d.moonlight.keyboard; do
+        cp "$build/xpc" "$build/test-adhoc"
+        codesign --force --sign - --identifier "$identifier" "$build/test-adhoc"
+        "$build/test-adhoc"
+    done
 
     # Never register or start a privileged service on CI.
     mkdir -p "$build/Moonlight.app/Contents"

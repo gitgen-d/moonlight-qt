@@ -116,8 +116,9 @@ static std::string identifier(NSString* value)
         }
         _checkAt = now + 250;
     }
-    if (!_device.pump()) {
-        [self stop:Result::Missing];
+    const auto status = _device.pump();
+    if (status != Result::Active) {
+        [self stop:status];
         return;
     }
     if (_overflow) {
@@ -127,6 +128,17 @@ static std::string identifier(NSString* value)
     // At most one bounded long poll pending per session. Without reads the
     // lease expires even if a client remains alive but stops pumping events.
     if (_read && (_bytes.length || now >= _deadline)) {
+        // Never use the idle check's cached decision for a nonempty batch.
+        if (_bytes.length) {
+            if (!leases.valid(_token, consoleUser(), IPC::now())) {
+                [self stop:Result::HelperDenied];
+                return;
+            }
+            if (!hasPermission()) {
+                [self stop:Result::HelperPermission];
+                return;
+            }
+        }
         Reply read = _read;
         _read = nil;
         NSData* batch = [_bytes copy];
@@ -142,16 +154,16 @@ static std::string identifier(NSString* value)
     if (_claimed || _closed || version != IPC::Version) return Result::HelperDenied;
     _claimed = true;
     const auto board = identifier(attachment);
-    const auto id = identifier(selection);
+    const auto requested = identifier(selection);
     const auto uid = consoleUser();
-    if (!_uid || _uid != uid || !LeasePolicy::validRequest(board, id) ||
-        (probe && board != id)) {
+    if (!_uid || _uid != uid || !LeasePolicy::validRequest(board, requested) ||
+        (probe && board != requested)) {
         return Result::HelperDenied;
     }
     if (!hasPermission()) return Result::HelperPermission;
     lastUse = IPC::now();
     const auto token = ++nextToken;
-    if (!leases.acquire(token, _uid, uid, board, id, probe, lastUse)) return Result::Busy;
+    if (!leases.acquire(token, _uid, uid, board, requested, probe, lastUse)) return Result::Busy;
     ++activeSessions;
     _token = token;
     _probe = probe;
@@ -159,7 +171,7 @@ static std::string identifier(NSString* value)
     __weak MLKeyboardSession* weak = self;
     // Re-enumerate as an external USB keyboard. Both the selected identity
     // and exact attachment have to match, even when opening by serial.
-    Result result = _device.open(id, [weak](unsigned usage, bool down) {
+    Result result = _device.open(requested, [weak](unsigned usage, bool down) {
         [weak append:usage down:down];
     }, board);
     if (result == Result::Permission) result = Result::HelperPermission;
@@ -185,7 +197,7 @@ static std::string identifier(NSString* value)
     dispatch_async(dispatch_get_main_queue(), ^{
         const auto now = IPC::now();
         if (!self->_token || self->_read ||
-            !leases.renew(self->_token, self->_uid, now)) {
+            !leases.renew(self->_token, consoleUser(), now)) {
             [self stop:Result::HelperDisconnected];
             reply(static_cast<int32_t>(self->_reason), [NSData data]);
             return;

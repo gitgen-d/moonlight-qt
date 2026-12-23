@@ -69,10 +69,8 @@ popd
 echo Creating app bundle
 EXTRA_ARGS=
 if [ "$BUILD_CONFIG" == "Debug" ]; then EXTRA_ARGS="$EXTRA_ARGS -use-debug-libs"; fi
-if [ "$MOONLIGHT_TEST_BUNDLE" == "1" ] && [ -z "$SIGNING_IDENTITY" ]; then
-  # Sign after deploying Qt, including Moonlight's own non-Qt libraries.
-  EXTRA_ARGS="$EXTRA_ARGS -no-codesign"
-fi
+# Sign only after all nested code and the launchd plist are in place.
+EXTRA_ARGS="$EXTRA_ARGS -no-codesign"
 echo Extra deployment arguments: $EXTRA_ARGS
 macdeployqt $BUILD_FOLDER/app/Moonlight.app $EXTRA_ARGS -qmldir=$SOURCE_ROOT/app/gui -appstore-compliant || fail "macdeployqt failed!"
 
@@ -84,25 +82,32 @@ HELPER_ID=io.github.gitgen-d.moonlight.keyboard
 HELPER="$APP/Contents/Library/LaunchServices/$HELPER_ID"
 bash "$SOURCE_ROOT/scripts/build-keyboard-helper.sh" "$APP" || fail "Keyboard helper build failed!"
 
-if [ "$SIGNING_IDENTITY" != "" ]; then
-  echo Signing app bundle
-  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" --identifier "$HELPER_ID" "$HELPER" || fail "Helper signing failed!"
-  codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" $BUILD_FOLDER/app/Moonlight.app || fail "Signing failed!"
-elif [ "$MOONLIGHT_TEST_BUNDLE" == "1" ]; then
-  echo "Ad-hoc signing the test app (no Developer ID or notarization)"
-  # Sign innermost code first. In particular macdeployqt doesn't sign all
-  # of the standalone dylibs that qmake copies to Contents/Frameworks.
-  (
-    set -eo pipefail
-    find "$APP/Contents" -depth \( -type f -name '*.dylib' -o -type d -name '*.framework' \) -print0 |
-      while IFS= read -r -d '' item; do
-        codesign --force --sign - "$item" || exit 1
-      done || exit 1
-    codesign --force --sign - --identifier "$HELPER_ID" "$HELPER" || exit 1
-    codesign --force --sign - "$APP" || exit 1
-    codesign --verify --deep --strict --all-architectures "$APP"
-  ) || fail "Test bundle signing or verification failed!"
-fi
+echo Signing nested code and app bundle
+(
+  set -eo pipefail
+  if [ -n "$SIGNING_IDENTITY" ]; then
+    signing=(--options runtime --timestamp --sign "$SIGNING_IDENTITY")
+  else
+    echo "Ad-hoc signature (no privileged access, Developer ID or notarization)"
+    signing=(--sign -)
+  fi
+  # Sign innermost code first, including Moonlight's non-Qt libraries.
+  find "$APP/Contents" -depth \( -type f -name '*.dylib' -o -type d -name '*.framework' \) -print0 |
+    while IFS= read -r -d '' item; do
+      codesign --force "${signing[@]}" "$item" || exit 1
+    done || exit 1
+  codesign --force "${signing[@]}" --identifier "$HELPER_ID" "$HELPER" || exit 1
+  codesign --force "${signing[@]}" "$APP" || exit 1
+  codesign --verify --deep --strict --all-architectures "$APP" || exit 1
+  issuer=""
+  if [ -n "$SIGNING_IDENTITY" ]; then
+    team=$(codesign --display --verbose=4 "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+    [[ $team =~ ^[A-Z0-9]{10}$ ]] || exit 1
+    issuer="anchor apple generic and certificate leaf[subject.OU] = \"$team\" and "
+  fi
+  codesign --verify --strict --all-architectures -R "=${issuer}identifier \"$HELPER_ID\"" "$HELPER" || exit 1
+  codesign --verify --strict --all-architectures -R "=${issuer}identifier \"com.moonlight-stream.Moonlight\"" "$APP" || exit 1
+) || fail "Bundle signing or verification failed!"
 
 echo Creating DMG
 if [ "$SIGNING_IDENTITY" != "" ]; then

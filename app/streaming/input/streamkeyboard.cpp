@@ -62,37 +62,48 @@ void StreamKeyboard::connectDevice()
     const std::string id = m_Binding.id.toStdString();
     // Resolve and lease the current USB attachment, even for a remembered
     // identity. The second scan inside open() must find that exact attachment.
-    std::unique_ptr<Lease> lease;
-    Result result = Result::Missing;
-    for (const auto& board : devices()) {
-        if (id != board.attachmentId && id != board.id) {
-            continue;
-        }
-        lease = std::make_unique<Lease>(QString::fromStdString(board.attachmentId));
-        if (!lease->acquired()) {
-            result = Result::Busy;
-            break;
-        }
-        result = m_Capture.open(id, board.attachmentId, false, [this](unsigned usage, bool down) {
-            m_Route.input(usage, down);
-        });
-        break;
+    std::string attachment;
+    auto result = resolve(id, attachment);
+    if (result != Result::Active) {
+        reportFailure(result);
+        return;
     }
+    auto lease = std::make_unique<Lease>(QString::fromStdString(attachment));
+    if (!lease->acquired()) {
+        reportFailure(Result::Busy);
+        return;
+    }
+    result = m_Capture.open(id, attachment, false, [this](unsigned usage, bool down) {
+        m_Route.input(usage, down);
+    });
 
-    if (result == Result::Active) {
+    if (result == Result::Active || result == Result::Connecting) {
         m_Lease = std::move(lease);
         m_Active = true;
-        m_Route.setConnected(true);
-        setStatus(m_Binding.alias.isEmpty() ? label("Dedicated keyboard", "専用キーボード") : m_Binding.alias);
+        m_Connecting = result == Result::Connecting;
+        if (m_Connecting) {
+            setStatus(label("Connecting keyboard helper", "専有ヘルパーに接続中"));
+        }
+        else {
+            ready();
+        }
         return;
     }
     m_Capture.close();
     reportFailure(result);
 }
 
+void StreamKeyboard::ready()
+{
+    m_Connecting = false;
+    m_Route.setConnected(true);
+    setStatus(m_Binding.alias.isEmpty() ? label("Dedicated keyboard", "専用キーボード") : m_Binding.alias);
+}
+
 void StreamKeyboard::reportFailure(Result result)
 {
     switch (result) {
+    case Result::Connecting:
     case Result::Active: return;
     case Result::Missing:
         m_Retry = m_Binding.reconnect && persistentId(m_Binding.id.toStdString());
@@ -133,6 +144,7 @@ void StreamKeyboard::stop()
     m_Retry = false;
     if (m_Active) {
         m_Active = false;
+        m_Connecting = false;
         m_Route.setConnected(false);
         m_Capture.close();
         m_Lease.reset();
@@ -143,7 +155,10 @@ int StreamKeyboard::pump()
 {
     if (m_Active) {
         const auto result = m_Capture.pump();
-        if (result != Result::Active) {
+        if (m_Connecting && result == Result::Active) {
+            ready();
+        }
+        else if (result != Result::Active && result != Result::Connecting) {
             stop();
             reportFailure(result);
         }

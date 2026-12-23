@@ -13,6 +13,7 @@ HelperStatus helperStatus();
 bool registerHelper();
 bool unregisterHelper();
 void openHelperSettings();
+void revealHelper();
 
 // User-side capture. One live session or one short identification test per
 // connection. Only pump() may call the event sink on the caller's thread.

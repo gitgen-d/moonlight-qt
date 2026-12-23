@@ -8,6 +8,14 @@
 // Only enumerate device metadata. Do not open, claim, or log any keyboard.
 int main()
 {
+    using namespace MacKeyboard;
+    Capture unopened;
+    std::string attachment = "old";
+    if (unopened.pump() != Result::Error ||
+        resolve("invalid", attachment) != Result::Missing || !attachment.empty()) {
+        std::cerr << "Unexpected status for an inactive keyboard\n";
+        return EXIT_FAILURE;
+    }
     std::set<std::string> ids;
     for (const auto& device : MacKeyboard::devices()) {
         if (device.id.empty() || !ids.insert(device.id).second) {
