@@ -93,6 +93,68 @@ bool KeyboardPicker::save(const QString& uuid, int mode, const QString& deviceId
     return true;
 }
 
+void KeyboardPicker::refreshHelper()
+{
+    using MacKeyboard::HelperStatus;
+    QString next;
+    switch (MacKeyboard::helperStatus()) {
+    case HelperStatus::Unsupported: next = QStringLiteral("unsupported"); break;
+    case HelperStatus::Untrusted: next = QStringLiteral("untrusted"); break;
+    case HelperStatus::NotRegistered: next = QStringLiteral("notRegistered"); break;
+    case HelperStatus::Approval: next = QStringLiteral("approval"); break;
+    case HelperStatus::Enabled: next = QStringLiteral("enabled"); break;
+    case HelperStatus::Unavailable: next = QStringLiteral("unavailable"); break;
+    case HelperStatus::Error: next = QStringLiteral("error"); break;
+    }
+    if (next != m_HelperStatus) {
+        m_HelperStatus = next;
+        emit helperStatusChanged();
+    }
+}
+
+void KeyboardPicker::enableHelper()
+{
+    cancelTest();
+    const bool registered = MacKeyboard::registerHelper();
+    refreshHelper();
+    if (!registered && m_HelperStatus != QStringLiteral("approval") &&
+        m_HelperStatus != QStringLiteral("enabled")) {
+        finish(QStringLiteral("helperError"));
+    }
+}
+
+void KeyboardPicker::disableHelper()
+{
+    cancelTest();
+    const bool removed = MacKeyboard::unregisterHelper();
+    refreshHelper();
+    if (!removed && m_HelperStatus != QStringLiteral("notRegistered")) {
+        finish(QStringLiteral("helperError"));
+    }
+}
+
+void KeyboardPicker::openHelperSettings()
+{
+    MacKeyboard::openHelperSettings();
+}
+
+static QString captureError(MacKeyboard::Result result)
+{
+    using MacKeyboard::Result;
+    switch (result) {
+    case Result::Missing:
+    case Result::Ambiguous: return QStringLiteral("missing");
+    case Result::Busy: return QStringLiteral("busy");
+    case Result::Permission: return QStringLiteral("permission");
+    case Result::Privilege: return QStringLiteral("privilege");
+    case Result::HelperPermission: return QStringLiteral("helperPermission");
+    case Result::HelperDenied: return QStringLiteral("helperDenied");
+    case Result::HelperDisconnected: return QStringLiteral("helperDisconnected");
+    case Result::HelperError: return QStringLiteral("helperError");
+    default: return QStringLiteral("error");
+    }
+}
+
 void KeyboardPicker::requestAccess()
 {
     cancelTest();
@@ -116,39 +178,29 @@ void KeyboardPicker::test(const QString& deviceId)
 
     // Consume only the first press on the chosen device. No key value is kept or sent.
     m_KeyPressed = false;
-    const auto result = m_Capture.open(deviceId.toStdString(), [this](unsigned, bool down) {
+    const auto attachment = deviceId.toStdString();
+    const auto result = m_Capture.open(attachment, attachment, true, [this](unsigned, bool down) {
         m_KeyPressed |= down;
     });
-    switch (result) {
-    case Result::Active:
-        m_Elapsed.start();
-        m_Timer.start(15);
-        m_Status = QStringLiteral("testing");
-        emit statusChanged();
-        break;
-    case Result::Permission:
-        finish(QStringLiteral("permission"));
-        break;
-    case Result::Busy:
-        finish(QStringLiteral("busy"));
-        break;
-    case Result::Missing:
-    case Result::Ambiguous:
-        finish(QStringLiteral("missing"));
-        break;
-    case Result::Error:
-        finish(QStringLiteral("error"));
-        break;
+    if (result != Result::Active) {
+        finish(captureError(result));
+        return;
     }
+    m_Elapsed.start();
+    m_Timer.start(15);
+    m_Status = QStringLiteral("testing");
+    emit statusChanged();
 }
 
 void KeyboardPicker::poll()
 {
     if (m_Elapsed.elapsed() >= 5000) {
         finish(QStringLiteral("timeout"));
+        return;
     }
-    else if (!m_Capture.pump()) {
-        finish(QStringLiteral("missing"));
+    const auto result = m_Capture.pump();
+    if (result != MacKeyboard::Result::Active) {
+        finish(captureError(result));
     }
     else if (m_KeyPressed) {
         finish(QStringLiteral("verified"));

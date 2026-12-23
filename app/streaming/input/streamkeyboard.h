@@ -2,7 +2,7 @@
 
 #include "keyboardbinding.h"
 #include "keyboardroute.h"
-#include "mackeyboard.h"
+#include "keyboardhelper.h"
 #include "SDL_compat.h"
 
 #include <chrono>
@@ -12,8 +12,8 @@ class SdlInputHandler;
 
 namespace MacKeyboard {
 
-// Lifetime is bounded by Session::exec(). All HID work, including callbacks,
-// happens on the streaming thread. Qt timers cannot run in Moonlight's SDL loop.
+// Only the streaming thread dispatches events to the input handler.
+// Qt timers cannot run in Moonlight's SDL loop.
 class StreamKeyboard
 {
 public:
@@ -31,6 +31,7 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
     void connectDevice();
+    void reportFailure(Result result);
     void setStatus(const QString& status);
     void forward(unsigned usage, bool down, unsigned modifiers);
 
@@ -40,11 +41,10 @@ private:
     const QString m_Title;
     Route m_Route;
     std::unique_ptr<Lease> m_Lease;
-    Capture m_Capture;
+    KeyboardSource m_Capture;
     bool m_Active = false;
     bool m_Retry = false;
     Clock::time_point m_NextAttempt{};
-    Clock::time_point m_CheckAccess{};
 };
 
 } // namespace MacKeyboard

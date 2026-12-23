@@ -73,22 +73,29 @@ void StreamKeyboard::connectDevice()
             result = Result::Busy;
             break;
         }
-        result = m_Capture.open(id, [this](unsigned usage, bool down) {
+        result = m_Capture.open(id, board.attachmentId, false, [this](unsigned usage, bool down) {
             m_Route.input(usage, down);
-        }, board.attachmentId);
+        });
         break;
     }
 
-    switch (result) {
-    case Result::Active:
+    if (result == Result::Active) {
         m_Lease = std::move(lease);
         m_Active = true;
-        m_CheckAccess = Clock::now() + std::chrono::seconds(1);
         m_Route.setConnected(true);
         setStatus(m_Binding.alias.isEmpty() ? label("Dedicated keyboard", "専用キーボード") : m_Binding.alias);
         return;
+    }
+    m_Capture.close();
+    reportFailure(result);
+}
+
+void StreamKeyboard::reportFailure(Result result)
+{
+    switch (result) {
+    case Result::Active: return;
     case Result::Missing:
-        m_Retry = m_Binding.reconnect && persistentId(id);
+        m_Retry = m_Binding.reconnect && persistentId(m_Binding.id.toStdString());
         setStatus(m_Retry ? label("Waiting for keyboard", "キーボードの再接続待ち")
                           : label("Keyboard missing", "キーボード未接続"));
         break;
@@ -101,11 +108,23 @@ void StreamKeyboard::connectDevice()
     case Result::Permission:
         setStatus(label("Check Input Monitoring", "入力監視の許可が必要"));
         break;
+    case Result::Privilege:
+        setStatus(label("Keyboard helper required", "専有ヘルパーが必要"));
+        break;
+    case Result::HelperPermission:
+        setStatus(label("Check helper Input Monitoring", "ヘルパーの入力監視を確認"));
+        break;
+    case Result::HelperDenied:
+        setStatus(label("Check session and helper approval", "ログイン状態とヘルパーの承認を確認"));
+        break;
+    case Result::HelperDisconnected:
+    case Result::HelperError:
+        setStatus(label("Keyboard helper unavailable", "専有ヘルパーに接続できません"));
+        break;
     case Result::Error:
         setStatus(label("Keyboard unavailable", "キーボードを開けません"));
         break;
     }
-    m_Capture.close();
     m_NextAttempt = Clock::now() + std::chrono::seconds(1);
 }
 
@@ -122,19 +141,12 @@ void StreamKeyboard::stop()
 
 int StreamKeyboard::pump()
 {
-    if (m_Active && Clock::now() >= m_CheckAccess) {
-        m_CheckAccess = Clock::now() + std::chrono::seconds(1);
-        if (!hasPermission()) {
+    if (m_Active) {
+        const auto result = m_Capture.pump();
+        if (result != Result::Active) {
             stop();
-            setStatus(label("Check Input Monitoring", "入力監視の許可が必要"));
+            reportFailure(result);
         }
-    }
-    if (m_Active && !m_Capture.pump()) {
-        stop();
-        m_Retry = m_Binding.reconnect;
-        m_NextAttempt = Clock::now() + std::chrono::seconds(1);
-        setStatus(m_Retry ? label("Waiting for keyboard", "キーボードの再接続待ち")
-                          : label("Keyboard disconnected", "キーボード切断"));
     }
     else if (m_Retry && Clock::now() >= m_NextAttempt) {
         connectDevice();

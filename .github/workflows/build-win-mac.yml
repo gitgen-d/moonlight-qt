@@ -119,6 +119,16 @@ jobs:
           codesign --verify --deep --strict --all-architectures --verbose "$app"
           lipo -archs "$exe"
           lipo "$exe" -verify_arch arm64 x86_64
+          label=io.github.gitgen-d.moonlight.keyboard
+          plist="$app/Contents/Library/LaunchDaemons/$label.plist"
+          program="Contents/Library/LaunchServices/$label"
+          test "$(plutil -extract BundleProgram raw -o - "$plist")" = "$program"
+          test "$(plutil -extract Label raw -o - "$plist")" = "$label"
+          lipo "$app/$program" -verify_arch arm64 x86_64
+          codesign --verify --strict --all-architectures -R "=identifier \"$label\"" "$app/$program"
+          status=0
+          "$app/$program" || status=$?
+          test "$status" -eq 77
           unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH
           "$exe" --version
 

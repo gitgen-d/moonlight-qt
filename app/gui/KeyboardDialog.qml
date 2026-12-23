@@ -23,6 +23,12 @@ NavigableDialog {
                                      (wantedId && choices[device.currentIndex].stableId === wantedId)) ?
                                         choices[device.currentIndex] : null
     readonly property bool testing: !!picker && picker.status === "testing"
+    readonly property string helperState: dedicated && picker ? picker.helperStatus : ""
+    readonly property bool helperRegistered: helperState === "enabled" || helperState === "approval"
+    property bool confirmRemoval: false
+
+    onHelperStateChanged: confirmRemoval = false
+    onTestingChanged: confirmRemoval = false
 
     width: Math.min(540, window.width - 24)
     title: ja ? "キーボード設定" : qsTr("Keyboard settings")
@@ -45,6 +51,9 @@ NavigableDialog {
 
     function refresh() {
         picker.cancelTest()
+        confirmRemoval = false
+        if (dedicated)
+            picker.refreshHelper()
         choices = dedicated ? picker.devices() : []
         // Never substitute the first device for a missing or ambiguous selection.
         device.currentIndex = -1
@@ -58,6 +67,24 @@ NavigableDialog {
         }
     }
 
+    function helperFeedback(state) {
+        switch (state) {
+        case "unsupported": return ja ? "このmacOSではヘルパーを利用できません。" :
+                                        qsTr("The helper is unavailable on this version of macOS.")
+        case "untrusted": return ja ? "この署名ではヘルパーを使えません。アドホック署名のテスト版は非対応です。" :
+                                      qsTr("This signature does not support the helper. Ad-hoc signed builds cannot use it.")
+        case "notRegistered": return ja ? "未登録です。配信中や入力確認中に選択したUSBキーボードを専有するために使います。" :
+                                          qsTr("Not registered. The helper reserves your selected USB keyboard during a stream or input test.")
+        case "approval": return ja ? "管理者の承認待ちです。システム設定で承認後、状態を再確認してください。" :
+                                     qsTr("Awaiting administrator approval. After approval in System Settings, check the status again.")
+        case "enabled": return ja ? "登録済みです。入力を確認して専有できるか試してください。" :
+                                    qsTr("Registered. Test input to check whether the keyboard can be reserved.")
+        case "unavailable": return ja ? "ヘルパーを利用できません。アプリのインストール状態を確認してください。" :
+                                        qsTr("Helper unavailable. Check your Moonlight installation.")
+        default: return ja ? "ヘルパーの状態を再確認してください。" : qsTr("Check the helper status again.")
+        }
+    }
+
     function feedback(status) {
         switch (status) {
         case "testing": return ja ? "5秒以内に選んだキーボードのキーを1つ押してください。" :
@@ -68,6 +95,16 @@ NavigableDialog {
                                      qsTr("No key press detected. Check the selected device.")
         case "permission": return ja ? "システム設定の「プライバシーとセキュリティ」→「入力監視」でMoonlightを許可し、必要に応じて再起動してください。" :
                                         qsTr("Allow Moonlight in System Settings → Privacy & Security → Input Monitoring. Restart Moonlight if requested.")
+        case "privilege": return ja ? "キーボードの専有には入力監視の許可に加え、管理者が承認したヘルパーが必要です。" :
+                                      qsTr("Reserving a keyboard requires both Input Monitoring and an administrator-approved helper.")
+        case "helperPermission": return ja ? "ヘルパーが入力を取得できません。システム設定の「入力監視」でヘルパーの許可も確認してください。" :
+                                             qsTr("The helper cannot read input. Check its Input Monitoring permission in System Settings.")
+        case "helperDisconnected": return ja ? "ヘルパーとの接続が切れました。状態を確認してからもう一度お試しください。" :
+                                               qsTr("Lost connection to the helper. Check its status and try again.")
+        case "helperDenied": return ja ? "ヘルパーへのアクセスが拒否されました。署名と承認の状態を確認してください。" :
+                                         qsTr("Helper access denied. Check the app signature and administrator approval.")
+        case "helperError": return ja ? "ヘルパーの操作に失敗しました。状態を再確認してください。" :
+                                        qsTr("The helper operation failed. Check its status again.")
         case "granted": return ja ? "入力監視が許可されています。" : qsTr("Input Monitoring is allowed.")
         case "error": return ja ? "キーボードを確保できませんでした。接続と権限を確認してください。" :
                                    qsTr("Could not reserve the keyboard. Check the connection and permission.")
@@ -97,6 +134,7 @@ NavigableDialog {
         mode.forceActiveFocus(Qt.TabFocus)
     }
     onAboutToHide: {
+        confirmRemoval = false
         if (picker) picker.cancelTest()
         if (navigation) navigation.setUiNavMode(false)
     }
@@ -144,8 +182,8 @@ NavigableDialog {
                       mode.currentIndex === 1 ?
                           (dialog.ja ? "次回の接続から、このPCにキーボード入力を送りません。" :
                                        qsTr("Stop forwarding keyboard input to this PC on the next connection.")) :
-                          (dialog.ja ? "次回の接続中は選んだキーボードを専有し、別のアプリを使用中もこのPCだけに転送します。未接続時は転送しません。" :
-                                       qsTr("On the next connection, reserve this keyboard for this PC even in the background. No other keyboard will take over if it is unavailable."))
+                          (dialog.ja ? "専有中は別のアプリを使っていても、選んだキーボードの入力をこのPCだけに転送します。専有できないときは転送が止まり、Mac側に入力される場合があります。" :
+                                       qsTr("While reserved, this keyboard controls only this PC, even in the background. If the reservation fails, forwarding stops and keystrokes may reach apps on the Mac."))
             }
 
             RowLayout {
@@ -220,11 +258,13 @@ NavigableDialog {
                 text: dialog.ja ? "同じキーボードの再接続時に自動で再開" : qsTr("Resume when the same keyboard reconnects")
             }
 
-            RowLayout {
+            GridLayout {
                 visible: dialog.dedicated
                 Layout.fillWidth: true
+                columns: form.width < 400 ? 1 : 2
                 Button {
                     objectName: "keyboardTest"
+                    Layout.fillWidth: true
                     // The list is a snapshot. The actual lease is checked on every attempt.
                     enabled: !!dialog.selected
                     text: dialog.testing ? (dialog.ja ? "確認を中止" : qsTr("Stop test")) :
@@ -240,6 +280,8 @@ NavigableDialog {
                     }
                 }
                 Button {
+                    objectName: "keyboardInputMonitoring"
+                    Layout.fillWidth: true
                     enabled: !dialog.testing
                     text: dialog.ja ? "入力監視の許可を確認" : qsTr("Check Input Monitoring")
                     onClicked: dialog.picker.requestAccess()
@@ -253,6 +295,98 @@ NavigableDialog {
                 objectName: "keyboardFeedback"
                 text: dialog.feedback(dialog.picker ? dialog.picker.status : "")
                 font.bold: true
+            }
+
+            ColumnLayout {
+                objectName: "keyboardHelper"
+                Layout.fillWidth: true
+                visible: dialog.dedicated
+                spacing: 6
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.bold: true
+                    text: dialog.ja ? "USBキーボード専有ヘルパー" : qsTr("USB keyboard helper")
+                }
+                Label {
+                    objectName: "keyboardHelperStatus"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: dialog.helperFeedback(dialog.helperState)
+                }
+                Label {
+                    visible: dialog.helperRegistered || dialog.helperState === "notRegistered"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: dialog.ja ?
+                          "入力監視の許可とは別に管理者の承認が必要です。登録・解除は「保存」を待たず、このMac全体に適用されます。" :
+                          qsTr("The helper needs administrator approval in addition to Input Monitoring. Registration changes apply to this Mac even if you cancel this dialog.")
+                }
+                GridLayout {
+                    objectName: "keyboardHelperActions"
+                    Layout.fillWidth: true
+                    columns: form.width < 400 ? 1 : 2
+                    enabled: !dialog.testing
+                    visible: dialog.helperState !== "untrusted" && dialog.helperState !== "unsupported"
+
+                    Button {
+                        objectName: "keyboardEnableHelper"
+                        visible: dialog.helperState === "notRegistered"
+                        Layout.fillWidth: true
+                        text: dialog.ja ? "ヘルパーを有効化…" : qsTr("Enable helper…")
+                        onClicked: dialog.picker.enableHelper()
+                    }
+                    Button {
+                        objectName: "keyboardHelperSettings"
+                        visible: dialog.helperRegistered
+                        Layout.fillWidth: true
+                        text: dialog.ja ? "システム設定を開く" : qsTr("Open System Settings")
+                        onClicked: {
+                            dialog.confirmRemoval = false
+                            dialog.picker.openHelperSettings()
+                        }
+                    }
+                    Button {
+                        objectName: "keyboardRefreshHelper"
+                        Layout.fillWidth: true
+                        text: dialog.ja ? "状態を再確認" : qsTr("Check status")
+                        onClicked: {
+                            dialog.confirmRemoval = false
+                            dialog.picker.refreshHelper()
+                        }
+                    }
+                    Button {
+                        objectName: "keyboardRemoveHelper"
+                        visible: dialog.helperRegistered
+                        Layout.fillWidth: true
+                        text: dialog.confirmRemoval ?
+                              (dialog.ja ? "解除を中止" : qsTr("Keep helper")) :
+                              (dialog.ja ? "登録を解除…" : qsTr("Unregister…"))
+                        onClicked: dialog.confirmRemoval = !dialog.confirmRemoval
+                    }
+                }
+                Label {
+                    visible: dialog.confirmRemoval
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: dialog.ja ?
+                          "ほかの配信も専用キーボードを使えなくなり、入力がMacに戻る場合があります。すべての配信を終了してから解除してください。" :
+                          qsTr("All streams on this Mac may lose their dedicated keyboards. Keystrokes may reach local apps. End all streams before unregistering.")
+                }
+                Button {
+                    objectName: "keyboardConfirmRemoval"
+                    visible: dialog.confirmRemoval && dialog.helperRegistered
+                    enabled: !dialog.testing
+                    Layout.fillWidth: true
+                    text: dialog.ja ? "このMacで登録を解除" : qsTr("Unregister on this Mac")
+                    onClicked: {
+                        if (dialog.confirmRemoval && dialog.helperRegistered && !dialog.testing) {
+                            dialog.confirmRemoval = false
+                            dialog.picker.disableHelper()
+                        }
+                    }
+                }
             }
 
             Label {

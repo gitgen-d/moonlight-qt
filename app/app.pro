@@ -405,16 +405,19 @@ win32:!winrt {
         streaming/video/ffmpeg-renderers/pacer/dxvsyncsource.h
 }
 macx {
-    LIBS += -framework IOKit -framework CoreFoundation
+    LIBS += -framework IOKit -framework CoreFoundation -framework Foundation -framework Security -framework ServiceManagement
     SOURCES += \
         gui/keyboardpicker.cpp \
         streaming/input/keyboardbinding.cpp \
+        streaming/input/keyboardhelper.mm \
         streaming/input/mackeyboard.cpp \
         streaming/input/streamkeyboard.cpp
     HEADERS += \
         gui/keyboardpicker.h \
         streaming/input/keyboardbinding.h \
         streaming/input/keyboardroute.h \
+        streaming/input/keyboardhelper.h \
+        streaming/input/keyboardleasepolicy.h \
         streaming/input/mackeyboard.h \
         streaming/input/mackeyboardidentity.h \
         streaming/input/streamkeyboard.h

@@ -17,7 +17,11 @@ struct Device {
     std::string attachmentId;
 };
 
-enum class Result { Active, Missing, Ambiguous, Busy, Permission, Error };
+// Also the v1 XPC result codes. Never turn an unknown reply into success.
+enum class Result : int {
+    Active = 0, Missing, Ambiguous, Busy, Permission, Error, Privilege,
+    HelperDisconnected, HelperDenied, HelperError, HelperPermission
+};
 
 // Enumeration reads metadata only. Ask for Input Monitoring from a UI action.
 std::vector<Device> devices();

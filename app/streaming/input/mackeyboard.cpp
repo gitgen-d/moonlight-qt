@@ -183,6 +183,7 @@ struct Inventory {
         static std::mutex mutex;
         std::lock_guard<std::mutex> lock(mutex);
         history.observe(ids);
+#ifndef MOONLIGHT_HID_DAEMON
         // Remember serial collisions across processes and restarts. Only
         // identifiers of duplicate external keyboards are recorded.
         bool dirty = false;
@@ -208,6 +209,7 @@ struct Inventory {
         if (dirty) {
             CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
         }
+#endif
         for (size_t i = 0; i < boards.size(); ++i) {
             auto& d = boards[i].descriptor;
             d.attachmentId = ids[i].attachmentId;
@@ -337,7 +339,10 @@ Result Capture::open(const std::string& id, std::function<void(unsigned, bool)> 
             if (result == kIOReturnExclusiveAccess || result == kIOReturnBusy) {
                 return Result::Busy;
             }
-            if (result == kIOReturnNotPermitted || result == kIOReturnNotPrivileged) {
+            if (result == kIOReturnNotPrivileged) {
+                return Result::Privilege;
+            }
+            if (result == kIOReturnNotPermitted) {
                 return Result::Permission;
             }
             return result == kIOReturnNoDevice ? Result::Missing : Result::Error;

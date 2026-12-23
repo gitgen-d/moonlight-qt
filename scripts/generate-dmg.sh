@@ -32,7 +32,11 @@ fi
 [ "$SIGNING_IDENTITY" == "" ] || git diff-index --quiet HEAD -- || fail "Signed release builds must not have unstaged changes!"
 
 echo Updating dependencies
-python3 $SOURCE_ROOT/setup-deps.py
+for delay in 0 5 15; do
+  sleep "$delay"
+  python3 "$SOURCE_ROOT/setup-deps.py" && break
+  [ "$delay" != 15 ] || fail "Dependency setup failed!"
+done
 
 echo Cleaning output directories
 rm -rf $BUILD_FOLDER
@@ -75,12 +79,17 @@ macdeployqt $BUILD_FOLDER/app/Moonlight.app $EXTRA_ARGS -qmldir=$SOURCE_ROOT/app
 echo Removing dSYM files from app bundle
 find $BUILD_FOLDER/app/Moonlight.app/ -name '*.dSYM' | xargs rm -rf
 
+APP="$BUILD_FOLDER/app/Moonlight.app"
+HELPER_ID=io.github.gitgen-d.moonlight.keyboard
+HELPER="$APP/Contents/Library/LaunchServices/$HELPER_ID"
+bash "$SOURCE_ROOT/scripts/build-keyboard-helper.sh" "$APP" || fail "Keyboard helper build failed!"
+
 if [ "$SIGNING_IDENTITY" != "" ]; then
   echo Signing app bundle
+  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" --identifier "$HELPER_ID" "$HELPER" || fail "Helper signing failed!"
   codesign --force --deep --options runtime --timestamp --sign "$SIGNING_IDENTITY" $BUILD_FOLDER/app/Moonlight.app || fail "Signing failed!"
 elif [ "$MOONLIGHT_TEST_BUNDLE" == "1" ]; then
   echo "Ad-hoc signing the test app (no Developer ID or notarization)"
-  APP="$BUILD_FOLDER/app/Moonlight.app"
   # Sign innermost code first. In particular macdeployqt doesn't sign all
   # of the standalone dylibs that qmake copies to Contents/Frameworks.
   (
@@ -89,6 +98,7 @@ elif [ "$MOONLIGHT_TEST_BUNDLE" == "1" ]; then
       while IFS= read -r -d '' item; do
         codesign --force --sign - "$item" || exit 1
       done || exit 1
+    codesign --force --sign - --identifier "$HELPER_ID" "$HELPER" || exit 1
     codesign --force --sign - "$APP" || exit 1
     codesign --verify --deep --strict --all-architectures "$APP"
   ) || fail "Test bundle signing or verification failed!"
