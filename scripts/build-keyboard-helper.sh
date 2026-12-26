@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build only into a staging app. Registration is an explicit app UI action.
 set -euo pipefail
+unset CDPATH
 [[ $# -eq 1 && -d "$1/Contents" && $1 == *.app ]] || exit 64
 src="$(cd "$(dirname "$0")/../app/streaming/input" && pwd)"
 library="$1/Contents/Library"

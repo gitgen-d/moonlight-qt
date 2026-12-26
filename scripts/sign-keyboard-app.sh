@@ -88,4 +88,4 @@ verify_peer() {
 verify_peer "$out/$program" "$helper_id"
 verify_peer "$out" "$app_id"
 codesign --verify --deep --strict --all-architectures "$out"
-printf 'Verified the app and keyboard helper for team %s in %s\n' "$team" "$out"
+echo "Verified the app and keyboard helper"
