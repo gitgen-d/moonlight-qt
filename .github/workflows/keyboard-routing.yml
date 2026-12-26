@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - codex/macos-keyboard-routing
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,11 @@ concurrency:
 
 jobs:
   qt:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.repository == 'gitgen-d/moonlight-qt' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/macos-keyboard-routing')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -36,7 +43,7 @@ jobs:
             qml6-module-qtqml-workerscript qml6-module-qtqml-models
       - name: Check settings and cross-process leases
         run: |
-          c++ -std=c++17 -fPIC -Wall -Wextra tests/keyboard-routing/binding.cpp \
+          c++ -std=c++17 -fPIC -Wall -Wextra -DMOONLIGHT_KEYBOARD_PORTABLE tests/keyboard-routing/binding.cpp \
             app/streaming/input/keyboardbinding.cpp $(pkg-config --cflags --libs Qt6Core) \
             -o "$RUNNER_TEMP/test-bindings"
           "$RUNNER_TEMP/test-bindings"
@@ -51,6 +58,11 @@ jobs:
             -import "$PWD/tests/keyboard-routing/qml/imports"
 
   native:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.repository == 'gitgen-d/moonlight-qt' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/macos-keyboard-routing')
     runs-on: macos-26-intel
     timeout-minutes: 8
     steps:
