@@ -22,7 +22,15 @@ jobs:
           - os: windows-2025
             qt_version: 6.12.1
           # macOS
-          - os: macos-26
+          # pull_request uses a merge ref. Only a same-repository PR from
+          # this fork's keyboard branch should opt into the portable build.
+          - os: >-
+              ${{ github.repository == 'gitgen-d/moonlight-qt' &&
+              (github.ref == 'refs/heads/codex/macos-keyboard-routing' ||
+              (github.event_name == 'pull_request' &&
+              github.event.pull_request.head.repo.full_name == github.repository &&
+              github.head_ref == 'codex/macos-keyboard-routing')) &&
+              'macos-26-intel' || 'macos-26' }}
             qt_version: 6.11.3
 
     runs-on: ${{ matrix.os }}
@@ -38,10 +46,19 @@ jobs:
         if: runner.os == 'Windows'
         run: powershell ./setup-deps.ps1
 
+      # Intel Homebrew may build Node and its dependencies from source.
+      - name: Set up Node.js (Intel macOS)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
       - name: Install create-dmg (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install node
+          if [ "$RUNNER_ARCH" != "X64" ]; then
+            brew install node
+          fi
           npm install --global create-dmg
 
       - name: Install Qt
@@ -82,7 +99,86 @@ jobs:
         env:
           QT_PATH: ${{ runner.workspace }}\Qt\${{ matrix.qt_version }}\msvc2022_arm64\bin
 
+      - name: Build macOS keyboard test package
+        if: matrix.os == 'macos-26-intel'
+        shell: bash
+        run: |
+          # This optional SQL driver needs the separate Mimer SDK. Keep it
+          # out of the test DMG and restore the runner's Qt cache afterwards.
+          driver="$(qmake -query QT_INSTALL_PLUGINS)/sqldrivers/libqsqlmimer.dylib"
+          if [[ -f "$driver" ]]; then
+            mv "$driver" "$RUNNER_TEMP/"
+            trap 'mv "$RUNNER_TEMP/libqsqlmimer.dylib" "$driver"' EXIT
+          fi
+          KEYBOARD_PORTABLE=1 bash scripts/generate-dmg.sh Release
+
+      - name: Verify and launch the packaged universal app
+        if: matrix.os == 'macos-26-intel'
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          mount_dir="$(mktemp -d "$RUNNER_TEMP/moonlight.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "build/installer-Release/Moonlight-$CI_VERSION.dmg"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          app="$mount_dir/Moonlight.app"
+          exe="$app/Contents/MacOS/Moonlight"
+          codesign --verify --deep --strict --all-architectures --verbose "$app"
+          test "$(plutil -extract MLKeyboardPortable raw -expect bool -o - "$app/Contents/Info.plist")" = true
+          echo "Dedicated settings enabled (MLKeyboardPortable=true)"
+          lipo -archs "$exe"
+          label=io.github.gitgen-d.moonlight.keyboard
+          plist="$app/Contents/Library/LaunchDaemons/$label.plist"
+          program="Contents/Library/LaunchServices/$label"
+          test "$(plutil -extract BundleProgram raw -o - "$plist")" = "$program"
+          test "$(plutil -extract Label raw -o - "$plist")" = "$label"
+          test "$(/usr/libexec/PlistBuddy -c "Print :MachServices:$label" "$plist")" = true
+          test "$(plutil -convert xml1 -o - "$plist" | grep -c '<key>')" = 4
+          verify_universal() {
+            # Test separately, including on toolchains with single-arch -verify_arch.
+            for arch in arm64 x86_64; do
+              lipo "$1" -verify_arch "$arch"
+            done
+          }
+          verify_universal "$exe"
+          verify_universal "$app/$program"
+          find "$app/Contents" \( -type f -name '*.dylib' -o -type d -name '*.framework' \) -print0 |
+            while IFS= read -r -d '' item; do
+              if [[ "$item" == *.framework ]]; then
+                item="$item/$(basename "$item" .framework)"
+              fi
+              verify_universal "$item"
+            done
+          echo "Verified arm64 and x86_64 for app, daemon, frameworks and dylibs"
+          for binary in "$exe" "$app/Contents/Frameworks/QtCore.framework/QtCore" "$app/$program"; do
+            xcrun vtool -show-build "$binary"
+          done
+          codesign --verify --strict --all-architectures -R "=identifier \"$label\"" "$app/$program"
+          status=0
+          "$app/$program" || status=$?
+          test "$status" -eq 77
+          unset QT_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH DYLD_FRAMEWORK_PATH DYLD_LIBRARY_PATH
+          # This job runs on a fresh hosted runner. The portable app looks
+          # up its home via getpwuid(), independently of the shell's HOME.
+          runner_home="$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+          HOME="$runner_home" bash scripts/init-keyboard-profile.sh
+          "$exe" --version
+          # Ship the exact signing instructions and script alongside this DMG.
+          # Never register the daemon or give CI a personal signing identity.
+          cp scripts/{sign-keyboard-app,build-keyboard-launcher,init-keyboard-profile}.sh \
+            docs/macos-keyboards.ja.md docs/macos-keyboard-{deployment,development,testing}.ja.md build/installer-Release/
+          mkdir build/installer-Release/keyboard-launcher
+          cp scripts/keyboard-launcher/{Start.m,Start.icns,Info.plist} build/installer-Release/keyboard-launcher/
+          printf '%s\n' "$GITHUB_SHA" > build/installer-Release/COMMIT.txt
+          (
+            cd build/installer-Release
+            shasum -a 256 "Moonlight-$CI_VERSION.dmg" sign-keyboard-app.sh build-keyboard-launcher.sh \
+              init-keyboard-profile.sh keyboard-launcher/{Start.m,Start.icns,Info.plist} \
+              macos-keyboards.ja.md macos-keyboard-{deployment,development,testing}.ja.md COMMIT.txt > SHA256SUMS
+            shasum -a 256 -c SHA256SUMS
+          )
+
       - name: Build Package
+        if: matrix.os != 'macos-26-intel'
         shell: pwsh
         run: |
           if ($Env:RUNNER_OS -eq "Windows") {
@@ -112,7 +208,18 @@ jobs:
         if: runner.os == 'macOS'
         with:
           name: Moonlight-${{ runner.os }}-${{ env.CI_VERSION }}
-          path: build/installer-Release/*.dmg
+          path: |
+            build/installer-Release/*.dmg
+            build/installer-Release/sign-keyboard-app.sh
+            build/installer-Release/build-keyboard-launcher.sh
+            build/installer-Release/init-keyboard-profile.sh
+            build/installer-Release/keyboard-launcher/*
+            build/installer-Release/macos-keyboards.ja.md
+            build/installer-Release/macos-keyboard-deployment.ja.md
+            build/installer-Release/macos-keyboard-development.ja.md
+            build/installer-Release/macos-keyboard-testing.ja.md
+            build/installer-Release/COMMIT.txt
+            build/installer-Release/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
 

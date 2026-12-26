@@ -2,6 +2,9 @@
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
 #include "backend/richpresencemanager.h"
+#ifdef Q_OS_DARWIN
+#include "input/streamkeyboard.h"
+#endif
 
 #include <Limelight.h>
 #include "SDL_compat.h"
@@ -2006,6 +2009,9 @@ void Session::exec()
     }
 
     m_InputHandler->setWindow(m_Window);
+#ifdef Q_OS_DARWIN
+    MacKeyboard::StreamKeyboard keyboard(m_Computer->uuid, m_Window, *m_InputHandler);
+#endif
 
     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
@@ -2086,6 +2092,10 @@ void Session::exec()
     // Toggle the stats overlay if requested by the user
     m_OverlayManager.setOverlayState(Overlay::OverlayDebug, m_Preferences->showPerformanceOverlay);
 
+#ifdef Q_OS_DARWIN
+    keyboard.start();
+#endif
+
     // Switch to async logging mode when we enter the SDL loop
     StreamUtils::enterAsyncLoggingMode();
 
@@ -2093,6 +2103,11 @@ void Session::exec()
     // because we want to suspend all Qt processing until the stream is over.
     SDL_Event event;
     for (;;) {
+#ifdef Q_OS_DARWIN
+        const int eventWaitMs = keyboard.pump();
+#elif SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
+        constexpr int eventWaitMs = 1000;
+#endif
 #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
         // SDL 2.0.18 has a proper wait event implementation that uses platform
         // support to block on events rather than polling on Windows, macOS, X11,
@@ -2103,7 +2118,7 @@ void Session::exec()
         // NB: This behavior was introduced in SDL 2.0.16, but had a few critical
         // issues that could cause indefinite timeouts, delayed joystick detection,
         // and other problems.
-        if (!SDL_WaitEventTimeout(&event, 1000)) {
+        if (!SDL_WaitEventTimeout(&event, eventWaitMs)) {
             presence.runCallbacks();
             continue;
         }
@@ -2183,7 +2198,11 @@ void Session::exec()
                 if (m_Preferences->muteOnFocusLoss) {
                     m_AudioMuted = true;
                 }
+#ifdef Q_OS_DARWIN
+                m_InputHandler->notifyFocusLost(keyboard.releaseOnBlur());
+#else
                 m_InputHandler->notifyFocusLost();
+#endif
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
                 if (m_Preferences->muteOnFocusLoss) {
@@ -2383,6 +2402,11 @@ void Session::exec()
         case SDL_KEYUP:
         case SDL_KEYDOWN:
             presence.runCallbacks();
+#ifdef Q_OS_DARWIN
+            if (keyboard.consumeLocal(event.key)) {
+                break;
+            }
+#endif
             m_InputHandler->handleKeyEvent(&event.key);
             break;
         case SDL_MOUSEBUTTONDOWN:
@@ -2443,6 +2467,10 @@ void Session::exec()
     }
 
 DispatchDeferredCleanup:
+#ifdef Q_OS_DARWIN
+    // Release held keys before input teardown or connection interruption.
+    keyboard.stop();
+#endif
     // Switch back to synchronous logging mode
     StreamUtils::exitAsyncLoggingMode();
 

@@ -96,7 +96,11 @@ public:
 
     void setWindow(SDL_Window* window);
 
-    void handleKeyEvent(SDL_KeyboardEvent* event);
+    void handleKeyEvent(SDL_KeyboardEvent* event, bool dedicated = false);
+
+    void setSystemKeyboardEnabled(bool enabled) { m_SystemKeyboardEnabled = enabled; }
+
+    void handleLocalShortcut(SDL_Scancode scancode);
 
     void handleMouseButtonEvent(SDL_MouseButtonEvent* event);
 
@@ -146,7 +150,7 @@ public:
 
     void notifyMouseLeave();
 
-    void notifyFocusLost();
+    void notifyFocusLost(bool releaseKeys = true);
 
     void notifyFocusGained();
 
@@ -233,6 +237,7 @@ private:
     QSet<uint32_t> m_KeysDown;
     bool m_FakeMouseCaptureActive;
     bool m_KeyboardCaptureActive;
+    bool m_SystemKeyboardEnabled = true;
     QString m_OldIgnoreDevices;
     QString m_OldIgnoreDevicesExcept;
     QStringList m_IgnoreDeviceGuids;

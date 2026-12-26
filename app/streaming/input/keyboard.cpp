@@ -25,6 +25,32 @@
 #define GET_KEYPRESS_EXTENDED_MODIFIER(x) ((char)(((x) >> 16) & 0xFF))
 #define GET_KEYPRESS_FLAGS(x) ((char)(((x) >> 24) & 0xFF))
 
+void SdlInputHandler::handleLocalShortcut(SDL_Scancode scancode)
+{
+    for (const auto& item : m_SpecialKeyCombos) {
+        if (!item.enabled || item.scanCode != scancode) {
+            continue;
+        }
+        // Local UI only. In particular, don't send clipboard text, close
+        // the host app or grab the unassigned Mac keyboard.
+        switch (item.keyCombo) {
+        case KeyComboQuit:
+        case KeyComboUngrabInput:
+        case KeyComboToggleFullScreen:
+        case KeyComboToggleStatsOverlay:
+        case KeyComboToggleMouseMode:
+        case KeyComboToggleCursorHide:
+        case KeyComboToggleMinimize:
+        case KeyComboTogglePointerRegionLock:
+            performSpecialKeyCombo(item.keyCombo);
+            break;
+        default:
+            break;
+        }
+        return;
+    }
+}
+
 void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 {
     switch (combo) {
@@ -48,7 +74,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
         // Force raise all keys to ensure they aren't stuck,
         // since we won't get their key up events.
-        raiseAllKeys();
+        if (m_SystemKeyboardEnabled) {
+            raiseAllKeys();
+        }
         break;
 
     case KeyComboToggleFullScreen:
@@ -58,7 +86,9 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
 
         // Force raise all keys just be safe across this full-screen/windowed
         // transition just in case key events get lost.
-        raiseAllKeys();
+        if (m_SystemKeyboardEnabled) {
+            raiseAllKeys();
+        }
         break;
 
     case KeyComboToggleStatsOverlay:
@@ -189,7 +219,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
     }
 }
 
-void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event, bool dedicated)
 {
     short keyCode;
     char modifiers;
@@ -202,8 +232,9 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         return;
     }
 
-    // Check for our special key combos
-    if ((event->state == SDL_PRESSED) &&
+    // A dedicated physical keyboard goes straight to the host. Never interpret
+    // it as a local shortcut (in particular, never paste the Mac clipboard).
+    if (!dedicated && (event->state == SDL_PRESSED) &&
             (event->keysym.mod & KMOD_CTRL) &&
             (event->keysym.mod & KMOD_ALT) &&
             (event->keysym.mod & KMOD_SHIFT)) {
@@ -245,7 +276,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
         modifiers |= MODIFIER_SHIFT;
     }
     if (event->keysym.mod & KMOD_GUI) {
-        if (isSystemKeyCaptureActive()) {
+        if (dedicated || isSystemKeyCaptureActive()) {
             modifiers |= MODIFIER_META;
         }
     }
@@ -408,7 +439,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
             case SDL_SCANCODE_LGUI:
                 keyCode = 0x5B;
                 modifiers |= MODIFIER_EXTENDED;
-                if (!isSystemKeyCaptureActive() &&
+                if (!dedicated && !isSystemKeyCaptureActive() &&
                         (event->state == SDL_PRESSED ||
                          !m_KeysDown.contains(MAKE_KEYPRESS_STATE(keyCode | 0x8000, modifiers, 0)))) {
                     return;
@@ -417,7 +448,7 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
             case SDL_SCANCODE_RGUI:
                 keyCode = 0x5C;
                 modifiers |= MODIFIER_EXTENDED;
-                if (!isSystemKeyCaptureActive() &&
+                if (!dedicated && !isSystemKeyCaptureActive() &&
                         (event->state == SDL_PRESSED ||
                          !m_KeysDown.contains(MAKE_KEYPRESS_STATE(keyCode | 0x8000, modifiers, 0)))) {
                     return;
@@ -504,9 +535,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
                 keyCode = 0x1D;
                 break;
             default:
-                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                            "Unhandled button event: %d",
-                             event->keysym.scancode);
+                if (!dedicated) {
+                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+                                "Unhandled button event: %d",
+                                 event->keysym.scancode);
+                }
                 return;
         }
     }

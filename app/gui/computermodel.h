@@ -9,6 +9,7 @@
 class ComputerModel : public QAbstractListModel
 {
     Q_OBJECT
+    Q_PROPERTY(QObject* keyboardPicker READ keyboardPicker CONSTANT)
 
     enum Roles
     {
@@ -25,6 +26,8 @@ class ComputerModel : public QAbstractListModel
 
 public:
     explicit ComputerModel(QObject* object = nullptr);
+
+    QObject* keyboardPicker() const { return m_KeyboardPicker; }
 
     // Must be called before any QAbstractListModel functions
     Q_INVOKABLE void initialize(ComputerManager* computerManager);
@@ -61,5 +64,6 @@ private slots:
 private:
     QVector<QSharedPointer<NvComputer>> m_Computers;
     ComputerManager* m_ComputerManager;
+    QObject* m_KeyboardPicker = nullptr;
     QString m_PairingComputerUuid;
 };

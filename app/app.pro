@@ -405,6 +405,23 @@ win32:!winrt {
         streaming/video/ffmpeg-renderers/pacer/dxvsyncsource.h
 }
 macx {
+    LIBS += -framework IOKit -framework CoreFoundation -framework Foundation -framework Security -framework ServiceManagement
+    SOURCES += \
+        gui/keyboardpicker.cpp \
+        streaming/input/keyboardbinding.cpp \
+        streaming/input/keyboardhelper.mm \
+        streaming/input/mackeyboard.cpp \
+        streaming/input/streamkeyboard.cpp
+    HEADERS += \
+        gui/keyboardpicker.h \
+        streaming/input/keyboardbinding.h \
+        streaming/input/keyboardroute.h \
+        streaming/input/keyboardhelper.h \
+        streaming/input/keyboardleasepolicy.h \
+        streaming/input/mackeyboard.h \
+        streaming/input/mackeyboardidentity.h \
+        streaming/input/streamkeyboard.h
+
     message(VideoToolbox renderer selected)
 
     SOURCES += \
@@ -557,6 +574,13 @@ macx {
     # Create Info.plist in object dir with the correct version string
     system(cp $$PWD/Info.plist $$OUT_PWD/Info.plist)
     system(sed -i -e 's/VERSION/$$cat(version.txt)/g' $$OUT_PWD/Info.plist)
+
+    # Opt-in only. A launcher can check the signed marker before opening the
+    # bundle directly through Launch Services, without an exec trampoline.
+    keyboard_portable {
+        DEFINES += MOONLIGHT_KEYBOARD_PORTABLE
+        !system(/usr/bin/plutil -insert MLKeyboardPortable -bool YES $$shell_quote($$OUT_PWD/Info.plist)): error(Cannot mark keyboard build)
+    }
 
     QMAKE_INFO_PLIST = $$OUT_PWD/Info.plist
 
