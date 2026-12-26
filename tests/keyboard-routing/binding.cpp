@@ -61,7 +61,8 @@ int main(int argc, char** argv)
             std::_Exit(first.acquired() ? 0 : 1);
         }
         expect(!first.acquired() && second.acquired(), "one holder per device");
-        expect(loadBinding("host/a").id == a, "shared settings visible in second process");
+        const auto saved = loadBinding("host/a");
+        expect(saved.id == a && saved.reconnect, "typed opt-ins visible in second process");
         expect(saveBinding("host/b", {Binding::Dedicated, b, "Board B", false}), "write from second process");
         return 0;
     }
@@ -76,6 +77,9 @@ int main(int argc, char** argv)
     settings.setValue("test", true);
     settings.sync();
     expect(loadBinding("host/a").mode == Binding::Standard, "unchanged default");
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    expect(loadBinding({}).mode == Binding::Disabled, "no system input without a host identity");
+#endif
     expect(!saveBinding("", {}), "no empty host");
     expect(!saveBinding("host/a", {Binding::Dedicated, {}, {}, true}), "no empty ID");
     expect(saveBinding("host/a", {Binding::Dedicated, a, " Board A ", true}), "save A");
@@ -104,6 +108,20 @@ int main(int argc, char** argv)
     settings.setValue("KeyboardBindings/v1/626164", "broken");
     settings.sync();
     expect(loadBinding("bad").mode == Binding::Disabled, "corrupted preference fails closed");
+    settings.setValue("KeyboardBindings/v1/626164", QVariant{});
+    settings.sync();
+    expect(settings.contains("KeyboardBindings/v1/626164") &&
+           loadBinding("bad").mode == Binding::Disabled, "explicit invalid value is not an absent key");
+    QVariantMap flags{{"mode", "dedicated"}, {"id", a}, {"remember", "invalid"}, {"reconnect", true}};
+    settings.setValue("KeyboardBindings/v1/626164", flags);
+    settings.sync();
+    expect(loadBinding("bad").mode == Binding::Disabled, "only boolean opt-in can authorize a serial");
+    flags["remember"] = true;
+    flags["reconnect"] = "invalid";
+    settings.setValue("KeyboardBindings/v1/626164", flags);
+    settings.sync();
+    expect(loadBinding("bad").mode == Binding::Dedicated && !loadBinding("bad").reconnect,
+           "a corrupt reconnect flag cannot authorize a retry");
     settings.setValue("KeyboardBindings/v1/626164", QVariantMap{
         {"mode", "dedicated"}, {"id", a}, {"reconnect", true}
     });

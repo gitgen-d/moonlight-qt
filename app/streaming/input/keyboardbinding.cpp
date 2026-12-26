@@ -70,13 +70,17 @@ static QString bindingKey(const QString& uuid)
 
 Binding loadBinding(const QString& uuid)
 {
+    const Binding disabled{Binding::Disabled, {}, {}, false};
     if (uuid.isEmpty()) {
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+        return disabled;
+#else
         return {};
+#endif
     }
 
     QSettings settings;
     settings.setFallbacksEnabled(false);
-    const Binding disabled{Binding::Disabled, {}, {}, false};
 #ifdef MOONLIGHT_KEYBOARD_PORTABLE
     // A lost profile must not silently re-enable system keyboard forwarding.
     if (!usableProfile(settings)) {
@@ -84,12 +88,14 @@ Binding loadBinding(const QString& uuid)
     }
 #endif
     settings.sync();
-    const QVariant value = settings.value(bindingKey(uuid));
+    const QString key = bindingKey(uuid);
+    const QVariant value = settings.value(key);
     if (settings.status() != QSettings::NoError) {
         return disabled;
     }
     if (!value.isValid()) {
-        return {};
+        // An explicit @Invalid() entry must not restore standard input.
+        return settings.contains(key) ? disabled : Binding{};
     }
 
     // A malformed or obsolete explicit assignment must never silently enable
@@ -98,14 +104,18 @@ Binding loadBinding(const QString& uuid)
     const QString id = record.value(QStringLiteral("id")).toString();
     // Early builds stored serial-derived IDs without an explicit opt-in.
     // Those settings cannot silently authorize a different USB attachment.
+    const auto optedIn = [](const QVariant& flag) {
+        // QVariant::toBool() also accepts arbitrary nonempty strings.
+        return flag.userType() == QMetaType::Bool && flag.toBool();
+    };
     const bool remembered = persistentId(id.toStdString()) &&
-                            record.value(QStringLiteral("remember")).toBool();
+                            optedIn(record.value(QStringLiteral("remember")));
     if (record.value(QStringLiteral("mode")).toString() != QStringLiteral("dedicated") ||
         (!remembered && !id.startsWith(QStringLiteral("attach:")))) {
         return disabled;
     }
     return {Binding::Dedicated, id, record.value(QStringLiteral("alias")).toString(),
-            record.value(QStringLiteral("reconnect")).toBool() && remembered};
+            optedIn(record.value(QStringLiteral("reconnect"))) && remembered};
 }
 
 bool saveBinding(const QString& uuid, const Binding& binding)
