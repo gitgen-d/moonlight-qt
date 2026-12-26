@@ -106,7 +106,7 @@ static HelperStatus inspectHelper(NSString* rule)
                 case SMAppServiceStatusNotRegistered: return HelperStatus::NotRegistered;
                 case SMAppServiceStatusRequiresApproval: return HelperStatus::Approval;
                 case SMAppServiceStatusEnabled: return HelperStatus::Enabled;
-                case SMAppServiceStatusNotFound: return HelperStatus::Unavailable;
+                case SMAppServiceStatusNotFound: return HelperStatus::NotFound;
                 default: return HelperStatus::Error;
             }
         }
@@ -125,7 +125,10 @@ bool registerHelper()
 {
     @autoreleasepool {
         if (@available(macOS 13.0, *)) {
-            if (helperStatus() != HelperStatus::NotRegistered) return false;
+            // A first lookup may find no service record even with a valid
+            // package. Only an explicit request may try to register it.
+            const auto status = helperStatus();
+            if (status != HelperStatus::NotRegistered && status != HelperStatus::NotFound) return false;
             NSError* error = nil;
             return [[SMAppService daemonServiceWithPlistName:Plist] registerAndReturnError:&error];
         }
@@ -343,7 +346,8 @@ Result KeyboardSource::open(const std::string& idValue, const std::string& attac
             const auto result = state->connect(idValue, attachment, rule);
             if (result != Result::Connecting) return result;
         }
-        else if (status == HelperStatus::NotRegistered || status == HelperStatus::Unsupported ||
+        else if (status == HelperStatus::NotRegistered || status == HelperStatus::NotFound ||
+                 status == HelperStatus::Unsupported ||
                  status == HelperStatus::Untrusted || status == HelperStatus::Unavailable) {
             // Retain the ordinary, unprivileged exclusive open for local
             // builds. Never substitute a shared device or fall back after

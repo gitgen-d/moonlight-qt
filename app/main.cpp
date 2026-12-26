@@ -26,6 +26,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+#include <pwd.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #ifdef Q_OS_UNIX
 #include <errno.h>
 #include <sys/socket.h>
@@ -462,8 +468,54 @@ void configureSignalHandlers()
 
 #endif
 
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+// Finder and Launch Services choose the initial working directory. Resolve
+// the dedicated profile before any preferences, logs or identity are loaded.
+static bool enterKeyboardProfile()
+{
+    if (!getuid() || geteuid() != getuid()) {
+        return false;
+    }
+    const auto* user = getpwuid(getuid());
+    if (!user || !user->pw_dir) {
+        return false;
+    }
+    const auto base = QFile::decodeName(user->pw_dir) + "/Library/Application Support/Moonlight-Keyboard";
+    const auto privatePath = [](const QString& path, bool directory) {
+        struct stat st{};
+        return QFileInfo(path).canonicalFilePath() == path &&
+               lstat(QFile::encodeName(path).constData(), &st) == 0 &&
+               st.st_uid == getuid() && !(st.st_mode & 0077) &&
+               (directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode) && st.st_nlink == 1);
+    };
+    const auto ini = base + "/moonlight-stream.com/Moonlight.ini";
+    if (!privatePath(base, true) || !privatePath(base + "/portable.dat", false) ||
+        !privatePath(base + "/moonlight-stream.com", true) || !privatePath(ini, false) ||
+        !QFileInfo(base + "/portable.dat").isReadable() || !QFileInfo(ini).isReadable() ||
+        !QFileInfo(ini).isWritable() || !QFileInfo(base).isWritable() ||
+        !QFileInfo(base + "/moonlight-stream.com").isWritable() ||
+        !QDir::setCurrent(base) || QDir::currentPath() != base) {
+        return false;
+    }
+    umask(0077);
+    return qputenv("PWD", QFile::encodeName(base)) &&
+           qputenv("XDG_CONFIG_HOME", QFile::encodeName(base)) &&
+           qputenv("QML_DISK_CACHE_PATH", QFile::encodeName(base + "/qmlcache"));
+}
+#endif
+
 int main(int argc, char *argv[])
 {
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    if (!enterKeyboardProfile()) {
+        fprintf(stderr, "Moonlight Keyboard: cannot use the private portable profile.\n");
+        return EXIT_FAILURE;
+    }
+    // Never fall back to the shared macOS preferences in this build.
+    const bool portable = true;
+#else
+    const bool portable = QFile(QDir::currentPath() + "/portable.dat").exists();
+#endif
     SDL_SetMainReady();
 
     // Set the app version for the QCommandLineParser's showVersion() command
@@ -476,7 +528,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain("moonlight-stream.com");
     QCoreApplication::setApplicationName("Moonlight");
 
-    if (QFile(QDir::currentPath() + "/portable.dat").exists()) {
+    if (portable) {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::currentPath());
         QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, QDir::currentPath());

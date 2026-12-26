@@ -3,6 +3,7 @@
 // run loop. XPC delivers messages on its own queues.
 #import "keyboardxpc.h"
 #import <SystemConfiguration/SystemConfiguration.h>
+#import <os/log.h>
 #include "keyboardleasepolicy.h"
 #include <unistd.h>
 
@@ -67,10 +68,12 @@ static std::string identifier(NSString* value)
     if (_closed) return;
     _closed = true;
     _reason = reason;
+    const bool activeProbe = _probe && _timer != nil;
     [_timer invalidate];
     _timer = nil;
     if (_token) {
         _device.close();
+        if (activeProbe) os_log(OS_LOG_DEFAULT, "Keyboard probe: exclusive devices closed");
         leases.release(_token);
         _token = 0;
         --activeSessions;
@@ -179,6 +182,8 @@ static std::string identifier(NSString* value)
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.002 repeats:YES block:^(NSTimer*) {
         [weak poll];
     }];
+    // Only manual probes report their lifetime. Never log devices or events.
+    if (_probe) os_log(OS_LOG_DEFAULT, "Keyboard probe: exclusive access acquired");
     return Result::Active;
 }
 

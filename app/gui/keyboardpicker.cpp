@@ -101,6 +101,7 @@ void KeyboardPicker::refreshHelper()
     case HelperStatus::Unsupported: next = QStringLiteral("unsupported"); break;
     case HelperStatus::Untrusted: next = QStringLiteral("untrusted"); break;
     case HelperStatus::NotRegistered: next = QStringLiteral("notRegistered"); break;
+    case HelperStatus::NotFound: next = QStringLiteral("notFound"); break;
     case HelperStatus::Approval: next = QStringLiteral("approval"); break;
     case HelperStatus::Enabled: next = QStringLiteral("enabled"); break;
     case HelperStatus::Unavailable: next = QStringLiteral("unavailable"); break;

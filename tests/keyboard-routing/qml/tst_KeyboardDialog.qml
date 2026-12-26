@@ -385,6 +385,24 @@ Item {
             }
         }
 
+        function test_helperNotFoundNeedsExplicitRegistration() {
+            pickerStub.helperStatus = "notFound"
+            openSettings()
+            choose("Mode", 2)
+            compare(field("HelperStatus").text, keyboardDialog.helperFeedback("notFound"))
+            verify(field("HelperStatus").text !== keyboardDialog.helperFeedback("notRegistered"))
+            verify(field("EnableHelper").visible)
+            verify(!field("RemoveHelper").visible)
+            verify(!field("HelperSettings").visible)
+            clickButton("RefreshHelper")
+            compare(pickerStub.registrations, 0)
+            clickButton("EnableHelper")
+            compare(pickerStub.registrations, 1)
+            verify(!field("EnableHelper").visible)
+            verify(field("HelperSettings").visible)
+            compare(pickerStub.tested, "")
+        }
+
         function test_helperUnavailable() {
             pickerStub.helperStatus = "unsupported"
             openSettings()
@@ -404,6 +422,7 @@ Item {
             verify(field("HelperStatus").text.indexOf("アドホック") >= 0)
             pickerStub.helperStatus = "unavailable"
             verify(field("RefreshHelper").visible)
+            verify(!field("EnableHelper").visible)
             pickerStub.helperStatus = "error"
             verify(!field("EnableHelper").visible)
             verify(!field("RemoveHelper").visible)

@@ -78,4 +78,9 @@ private:
     std::set<std::string> m_Ambiguous;
 };
 
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+// Implemented on the Qt side only. The privileged helper has no preferences.
+void syncDuplicateHistory(History& history, std::vector<Entry>& entries);
+#endif
+
 } // namespace MacKeyboard::Identity

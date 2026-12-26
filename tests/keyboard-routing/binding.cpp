@@ -1,9 +1,12 @@
 #include "../../app/streaming/input/keyboardbinding.h"
 #include "../../app/streaming/input/mackeyboard.h"
+#include "../../app/streaming/input/mackeyboardidentity.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QProcess>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <cstdlib>
@@ -29,11 +32,28 @@ int main(int argc, char** argv)
         qputenv("XDG_DATA_HOME", tmp.path().toUtf8());
     }
     QCoreApplication app(argc, argv);
+    QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setOrganizationName("MoonlightTests");
     QCoreApplication::setApplicationName("KeyboardRouting");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    for (const auto scope : {QSettings::UserScope, QSettings::SystemScope}) {
+        QSettings::setPath(QSettings::IniFormat, scope, qEnvironmentVariable("XDG_CONFIG_HOME"));
+    }
 
     const QString a = "usb:" + QString(64, 'a');
     const QString b = "usb:" + QString(64, 'b');
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    if (argc == 2 && QString::fromUtf8(argv[1]).startsWith("duplicate-")) {
+        const auto id = QString::fromUtf8(argv[1]).endsWith('a') ? a.toStdString() : b.toStdString();
+        Identity::History childHistory;
+        std::vector<Identity::Entry> pair{{id, "attach:one"}, {id, "attach:two"}};
+        childHistory.observe(pair);
+        Identity::syncDuplicateHistory(childHistory, pair);
+        expect(childHistory.preferred(pair[0]) == "attach:one" &&
+               childHistory.preferred(pair[1]) == "attach:two", "separate equal serials");
+        return 0;
+    }
+#endif
     if (argc == 2) {
         Lease first(a);
         Lease second(b);
@@ -52,6 +72,9 @@ int main(int argc, char** argv)
         expect(process.waitForFinished(10000) && process.exitStatus() == QProcess::NormalExit &&
                process.exitCode() == 0, "child process");
     };
+    QSettings settings;
+    settings.setValue("test", true);
+    settings.sync();
     expect(loadBinding("host/a").mode == Binding::Standard, "unchanged default");
     expect(!saveBinding("", {}), "no empty host");
     expect(!saveBinding("host/a", {Binding::Dedicated, {}, {}, true}), "no empty ID");
@@ -78,7 +101,6 @@ int main(int argc, char** argv)
     expect(saveBinding("host/a", {}), "clear");
     expect(loadBinding("host/a").mode == Binding::Standard, "restore standard");
 
-    QSettings settings;
     settings.setValue("KeyboardBindings/v1/626164", "broken");
     settings.sync();
     expect(loadBinding("bad").mode == Binding::Disabled, "corrupted preference fails closed");
@@ -88,5 +110,47 @@ int main(int argc, char** argv)
     settings.sync();
     expect(loadBinding("bad").mode == Binding::Disabled, "legacy serial requires explicit approval");
     expect(!saveBinding("host/a", {Binding::Dedicated, "usb:bad", {}, true}), "reject malformed ID");
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    const auto unique = "usb:" + std::string(64, 'c');
+    std::vector<Identity::Entry> boards{{a.toStdString(), "attach:new-a"}, {b.toStdString(), "attach:new-b"},
+                                        {unique, "attach:other"}};
+    Identity::History history;
+    history.observe(boards);
+    Identity::syncDuplicateHistory(history, boards);
+    expect(history.preferred(boards[0]) == a.toStdString(), "initially unique");
+    QProcess first, second;
+    first.start(QCoreApplication::applicationFilePath(), {"duplicate-a"});
+    second.start(QCoreApplication::applicationFilePath(), {"duplicate-b"});
+    for (auto* process : {&first, &second}) {
+        expect(process->waitForFinished(10000) && process->exitStatus() == QProcess::NormalExit &&
+               process->exitCode() == 0, "parallel collision writers");
+    }
+    Identity::syncDuplicateHistory(history, boards);
+    std::size_t selected = 0;
+    expect(history.select(boards, a.toStdString(), selected) == Result::Ambiguous &&
+           history.select(boards, b.toStdString(), selected) == Result::Ambiguous, "both markers survive");
+    expect(history.preferred(boards[2]) == unique, "no false conflict");
+    expect(history.select(boards, "attach:new-b", selected) == Result::Active && selected == 1,
+           "manual attachment still works");
+    expect(loadBinding("host/b").id == b, "host record preserved");
+    auto unavailable = [&] {
+        expect(loadBinding("host/b").mode == Binding::Disabled, "no implicit system keyboard");
+        expect(!saveBinding("host/b", {}), "do not write outside a usable profile");
+        auto current = boards;
+        Identity::History fresh;
+        Identity::syncDuplicateHistory(fresh, current);
+        expect(fresh.select(current, unique, selected) != Result::Active &&
+               fresh.select(current, "attach:other", selected) == Result::Active,
+               "profile error allows temporary selection only");
+    };
+    expect(QFile::setPermissions(settings.fileName(), QFileDevice::ReadOwner), "simulate read-only profile");
+    unavailable();
+    expect(QFile::setPermissions(settings.fileName(), QFileDevice::ReadOwner | QFileDevice::WriteOwner),
+           "restore fixture permissions");
+    expect(QFile::rename(settings.fileName(), settings.fileName() + ".old"), "simulate missing profile");
+    unavailable();
+    QSettings::setDefaultFormat(QSettings::NativeFormat);
+    unavailable();
+#endif
     std::cout << "Settings and cross-process keyboard lease checks passed\n";
 }

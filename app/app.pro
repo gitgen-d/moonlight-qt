@@ -575,6 +575,13 @@ macx {
     system(cp $$PWD/Info.plist $$OUT_PWD/Info.plist)
     system(sed -i -e 's/VERSION/$$cat(version.txt)/g' $$OUT_PWD/Info.plist)
 
+    # Opt-in only. A launcher can check the signed marker before opening the
+    # bundle directly through Launch Services, without an exec trampoline.
+    keyboard_portable {
+        DEFINES += MOONLIGHT_KEYBOARD_PORTABLE
+        !system(/usr/bin/plutil -insert MLKeyboardPortable -bool YES $$shell_quote($$OUT_PWD/Info.plist)): error(Cannot mark keyboard build)
+    }
+
     QMAKE_INFO_PLIST = $$OUT_PWD/Info.plist
 
     APP_BUNDLE_RESOURCES.files = moonlight.icns

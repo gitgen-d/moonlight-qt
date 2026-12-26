@@ -1,5 +1,6 @@
 #include "keyboardbinding.h"
 #include "mackeyboard.h"
+#include "mackeyboardidentity.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -9,6 +10,56 @@
 #include <QVariant>
 
 namespace MacKeyboard {
+
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+static bool usableProfile(QSettings& settings)
+{
+    const QFileInfo profile(settings.fileName());
+    return settings.format() == QSettings::IniFormat && profile.isFile() && !profile.isSymLink() &&
+           profile.isReadable() && settings.isWritable();
+}
+
+void Identity::syncDuplicateHistory(History& history, std::vector<Entry>& entries)
+{
+    // A failed read must not make a serial appear unique. Keep the attachment
+    // selectable and preserve the in-memory collision history for a later retry.
+    const auto temporaryOnly = [&entries] {
+        for (auto& entry : entries) {
+            entry.serialId.clear();
+        }
+    };
+    QSettings settings;
+    settings.setFallbacksEnabled(false);
+    if (!usableProfile(settings)) {
+        return temporaryOnly();
+    }
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        return temporaryOnly();
+    }
+    // QSettings locks and merges INI updates. Only add individual markers,
+    // never replace the set observed by other running instances.
+    const auto marker = [](const Entry& entry) {
+        return QStringLiteral("KeyboardDuplicate/") + QString::fromStdString(entry.serialId.substr(4));
+    };
+    for (const auto& entry : entries) {
+        if (persistentId(entry.serialId) && history.preferred(entry) == entry.attachmentId &&
+            !settings.contains(marker(entry))) {
+            settings.setValue(marker(entry), true);
+        }
+    }
+    settings.sync();
+    // Inspect the merged view, including markers just committed by a peer.
+    for (const auto& entry : entries) {
+        if (persistentId(entry.serialId) && settings.contains(marker(entry))) {
+            history.markAmbiguous(entry.serialId);
+        }
+    }
+    if (settings.status() != QSettings::NoError) {
+        temporaryOnly();
+    }
+}
+#endif
 
 static QString bindingKey(const QString& uuid)
 {
@@ -25,9 +76,15 @@ Binding loadBinding(const QString& uuid)
 
     QSettings settings;
     settings.setFallbacksEnabled(false);
+    const Binding disabled{Binding::Disabled, {}, {}, false};
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    // A lost profile must not silently re-enable system keyboard forwarding.
+    if (!usableProfile(settings)) {
+        return disabled;
+    }
+#endif
     settings.sync();
     const QVariant value = settings.value(bindingKey(uuid));
-    const Binding disabled{Binding::Disabled, {}, {}, false};
     if (settings.status() != QSettings::NoError) {
         return disabled;
     }
@@ -58,6 +115,11 @@ bool saveBinding(const QString& uuid, const Binding& binding)
     }
     QSettings settings;
     settings.setFallbacksEnabled(false);
+#ifdef MOONLIGHT_KEYBOARD_PORTABLE
+    if (!usableProfile(settings)) {
+        return false;
+    }
+#endif
     const QString key = bindingKey(uuid);
     if (binding.mode == Binding::Standard) {
         settings.remove(key);

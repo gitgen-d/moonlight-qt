@@ -24,6 +24,7 @@ NavigableDialog {
                                         choices[device.currentIndex] : null
     readonly property bool testing: !!picker && (picker.status === "testing" || picker.status === "connecting")
     readonly property string helperState: dedicated && picker ? picker.helperStatus : ""
+    readonly property bool canRegisterHelper: helperState === "notRegistered" || helperState === "notFound"
     readonly property bool helperRegistered: helperState === "enabled" || helperState === "approval"
     property bool confirmRemoval: false
 
@@ -76,6 +77,8 @@ NavigableDialog {
                                       qsTr("This signature does not support the helper. Ad-hoc signed builds cannot use it.")
         case "notRegistered": return ja ? "未登録です。配信中や入力確認中に選択したUSBキーボードを専有するために使います。" :
                                           qsTr("Not registered. The helper reserves your selected USB keyboard during a stream or input test.")
+        case "notFound": return ja ? "macOSで登録情報を確認できません。初回は「ヘルパーを有効化…」で登録を試せます。" :
+                                     qsTr("macOS could not find the service. For first-time setup, try Enable helper…")
         case "approval": return ja ? "管理者の承認待ちです。システム設定で承認後、状態を再確認してください。" :
                                      qsTr("Awaiting administrator approval. After approval in System Settings, check the status again.")
         case "enabled": return ja ? "登録済みです。入力を確認して専有できるか試してください。" :
@@ -342,7 +345,7 @@ NavigableDialog {
                     text: dialog.helperFeedback(dialog.helperState)
                 }
                 Label {
-                    visible: dialog.helperRegistered || dialog.helperState === "notRegistered"
+                    visible: dialog.helperRegistered || dialog.canRegisterHelper
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     text: dialog.ja ?
@@ -360,7 +363,7 @@ NavigableDialog {
 
                     Button {
                         objectName: "keyboardEnableHelper"
-                        visible: dialog.helperState === "notRegistered"
+                        visible: dialog.canRegisterHelper
                         Layout.fillWidth: true
                         text: dialog.ja ? "ヘルパーを有効化…" : qsTr("Enable helper…")
                         onClicked: dialog.picker.enableHelper()

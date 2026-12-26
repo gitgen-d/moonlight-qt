@@ -5,7 +5,7 @@
 namespace MacKeyboard {
 
 enum class HelperStatus {
-    Unsupported, Untrusted, NotRegistered, Approval, Enabled, Unavailable, Error
+    Unsupported, Untrusted, NotRegistered, NotFound, Approval, Enabled, Unavailable, Error
 };
 
 // These operations run only in the GUI process. Never register on startup.

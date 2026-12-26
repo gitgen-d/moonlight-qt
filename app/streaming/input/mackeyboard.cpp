@@ -196,7 +196,9 @@ struct Inventory {
         static std::mutex mutex;
         std::lock_guard<std::mutex> lock(mutex);
         history.observe(ids);
-#ifndef MOONLIGHT_HID_DAEMON
+#if defined(MOONLIGHT_KEYBOARD_PORTABLE) && !defined(MOONLIGHT_HID_DAEMON)
+        Identity::syncDuplicateHistory(history, ids);
+#elif !defined(MOONLIGHT_HID_DAEMON) && !defined(MOONLIGHT_HID_ENUMERATION_TEST)
         // Remember serial collisions across processes and restarts. Only
         // identifiers of duplicate external keyboards are recorded.
         bool dirty = false;
